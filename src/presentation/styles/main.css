@@ -1,0 +1,16 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+main {
+  padding: 2rem;
+}

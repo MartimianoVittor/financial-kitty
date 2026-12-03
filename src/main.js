@@ -4,4 +4,3 @@ import { renderApp } from './presentation/app.js';
 const root = document.querySelector('#app');
 
 renderApp(root);
-

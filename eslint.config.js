@@ -5,13 +5,26 @@ import eslintConfigPrettier from 'eslint-config-prettier/flat';
 
 export default defineConfig([
   globalIgnores([
+    // Build artifacts
     'dist/',
+    'dist-ssr/',
+
+    // Test artifacts
     'coverage/',
     '.vitest/',
     'playwright-report/',
     'test-results/',
     'playwright/.cache/',
     'playwright/.auth/',
+
+    // Private data and documentation
+    'backups/',
+    'private-data/',
+    'docs/internal/',
+
+    // Editor settings
+    '.vscode/',
+    '.idea/',
   ]),
 
   {
@@ -25,5 +38,6 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+
   eslintConfigPrettier,
 ]);

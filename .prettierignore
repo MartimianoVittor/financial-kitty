@@ -8,8 +8,11 @@ package-lock.json
 
 # Test artifacts
 coverage/
+.vitest/
 playwright-report/
 test-results/
+playwright/.cache/
+playwright/.auth/
 
 # Private data and documentation
 backups/
@@ -17,15 +20,8 @@ private-data/
 docs/internal/
 LOG_Financial_Kitty*.md
 LOG_Projeto_Financeiro*.md
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
-
-# Vitest artifacts
-.vitest/
-
-# Playwright artifacts
-playwright-report/
-test-results/
-playwright/.cache/
-playwright/.auth/

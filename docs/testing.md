@@ -1,0 +1,104 @@
+# Testes e qualidade
+
+## Objetivo
+
+As verificações automatizadas ajudam a detectar regressões, proteger as regras financeiras e manter a aplicação consistente em diferentes ambientes. A estratégia combina análise estática, formatação, testes unitários, integração e testes de ponta a ponta.
+
+## Ferramentas
+
+| Ferramenta     | Finalidade                                       |
+| -------------- | ------------------------------------------------ |
+| ESLint         | Análise estática do JavaScript                   |
+| Prettier       | Verificação e padronização da formatação         |
+| Vitest         | Testes unitários e de integração                 |
+| Playwright     | Testes de ponta a ponta em navegadores           |
+| Vite           | Verificação da geração do build                  |
+| GitHub Actions | Execução das verificações em integração contínua |
+
+## Organização dos testes
+
+```text
+tests/
+├── unit/
+│   └── environment.test.js
+└── e2e/
+    └── app.spec.js
+```
+
+O Vitest utiliza o ambiente Node.js e importações explícitas das funções de teste. Sua configuração reconhece arquivos `*.test.js` em `tests/unit/` e `tests/integration/`. O diretório de integração será criado quando houver casos de teste reais.
+
+O Playwright reconhece arquivos `*.spec.js` em `tests/e2e/`, isolados dos testes executados pelo Vitest.
+
+## Preparação
+
+Execute na raiz do projeto:
+
+```sh
+npm ci
+npx playwright install chromium firefox webkit
+```
+
+Em sistemas Linux compatíveis, as dependências de sistema podem ser instaladas com:
+
+```sh
+npx playwright install --with-deps chromium firefox webkit
+```
+
+## Comandos
+
+| Comando                      | Finalidade                                 |
+| ---------------------------- | ------------------------------------------ |
+| `npm run lint`               | Analisar o código                          |
+| `npm run lint:fix`           | Corrigir problemas automatizáveis          |
+| `npm run format`             | Aplicar a formatação                       |
+| `npm run format:check`       | Verificar a formatação                     |
+| `npm test`                   | Executar Vitest uma vez                    |
+| `npm run test:watch`         | Executar Vitest em modo de observação      |
+| `npm run test:e2e`           | Executar os testes de navegador            |
+| `npm run test:e2e -- --list` | Listar os casos descobertos                |
+| `npm run test:e2e:ui`        | Abrir a interface interativa do Playwright |
+| `npm run test:e2e:headed`    | Executar com navegadores visíveis          |
+| `npm run test:e2e:report`    | Abrir o relatório HTML                     |
+| `npm run build`              | Gerar os arquivos de produção              |
+| `npm run preview`            | Visualizar localmente o build gerado       |
+
+## Testes existentes
+
+- Vitest: um teste aritmético de diagnóstico para verificar o funcionamento do ambiente. Será substituído por testes reais quando as primeiras regras forem implementadas.
+- Playwright: um teste básico de carregamento, título do documento e visibilidade do cabeçalho principal, executado em cinco projetos.
+
+| Projeto Playwright | Perfil            |
+| ------------------ | ----------------- |
+| chromium           | Desktop Chrome    |
+| firefox            | Desktop Firefox   |
+| webkit             | Desktop Safari    |
+| mobile-chrome      | Pixel 5 emulado   |
+| mobile-safari      | iPhone 12 emulado |
+
+O Playwright inicia automaticamente o servidor de desenvolvimento em `127.0.0.1:4173`, sem reutilizar servidores existentes. Encerre qualquer preview que esteja utilizando essa porta antes dos testes E2E. A emulação móvel não substitui testes em aparelhos físicos.
+
+O build de produção é verificado separadamente. Os testes E2E atuais não executam diretamente os arquivos em `dist/`.
+
+## Estratégia de evolução
+
+| Nível      | Foco planejado                                                       |
+| ---------- | -------------------------------------------------------------------- |
+| Unitário   | Cálculos monetários, datas, invariantes e regras de negócio isoladas |
+| Integração | Interação entre módulos, armazenamento e casos de uso                |
+| E2E        | Navegação, formulários e fluxos completos do usuário                 |
+
+Será utilizada uma estratégia híbrida de TDD, especialmente para regras críticas: escrever um teste que falhe pelo motivo esperado, implementar a solução mínima e refatorar mantendo o comportamento verificado. Cada teste deve ter objetivo claro, dados controlados e asserções significativas.
+
+Testes de IndexedDB em navegador real, build de produção, PWA, offline, sincronização e dispositivos físicos serão adicionados conforme a implementação. A aprovação dos testes atuais não implica cobertura das funcionalidades financeiras nem certificação de segurança ou acessibilidade.
+
+## Integração contínua
+
+O workflow `.github/workflows/ci.yml` executa o job `Code Quality and Tests` em Pull Requests destinados à `main`, pushes na `main` e execuções manuais.
+
+O job instala as dependências com `npm ci`, verifica formatação e análise estática, executa Vitest, gera o build, instala os navegadores e executa Playwright. Não há publicação automática em produção.
+
+## Diagnóstico e privacidade
+
+O Playwright gera relatórios HTML e preserva traces e capturas em caso de falha. Esses arquivos não devem ser versionados. Não inclua dados financeiros reais, tokens, credenciais ou estados de autenticação nos testes. Use exclusivamente dados fictícios e ambientes de teste separados dos ambientes de produção.
+
+Veja [Contribuição](../CONTRIBUTING.md) e [Segurança](../SECURITY.md).

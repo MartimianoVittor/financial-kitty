@@ -1,3 +1,5 @@
+import { canAssignCategory, CategoryAssignmentError } from '../domain/categories/category.js';
+
 const DESCRIPTION_SUGGESTIONS = {
   expense: ['Aluguel', 'Conta de luz', 'Supermercado', 'Transporte'],
   income: ['Salário', 'Aula particular', 'Serviço prestado', 'Reembolso'],
@@ -9,6 +11,7 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   const form = root.querySelector('#transaction-form');
   const fields = root.querySelector('#transaction-fields');
   const type = root.querySelector('#transaction-type');
+  const categorySelect = root.querySelector('#transaction-category');
   const description = root.querySelector('#transaction-description');
   const suggestions = root.querySelector('#description-suggestions');
   const amount = root.querySelector('#transaction-amount');
@@ -19,6 +22,9 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   const listStatus = root.querySelector('#list-status');
   const retryList = root.querySelector('#retry-list');
   const list = root.querySelector('#transaction-list');
+  let transactions = [];
+  let categoryHierarchy = [];
+  let categoryPaths = new Map();
 
   function showSuggestions() {
     const buttons = DESCRIPTION_SUGGESTIONS[type.value].map((suggestion) => {
@@ -36,17 +42,42 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
     suggestions.replaceChildren(...buttons);
   }
 
+  function showCategoryOptions() {
+    const selectedCategory = categorySelect.value;
+    const categories = categoryHierarchy.map(({ category }) => category);
+    const options = document.createDocumentFragment();
+    for (const { category, path } of categoryHierarchy) {
+      if (canAssignCategory(category, type.value, categories)) {
+        options.append(new Option(path, category.id));
+      }
+    }
+    categorySelect.replaceChildren(categorySelect.options[0], options);
+    categorySelect.value = selectedCategory;
+    if (categorySelect.selectedIndex === -1) {
+      categorySelect.value = '';
+    }
+  }
+
+  function refreshTypeFields() {
+    showSuggestions();
+    showCategoryOptions();
+  }
+
+  function showTransactions() {
+    const entries = document.createDocumentFragment();
+    for (const transaction of transactions) {
+      entries.append(renderTransaction(transaction, categoryPaths.get(transaction.categoryId)));
+    }
+    list.replaceChildren(entries);
+  }
+
   async function refreshTransactions() {
     retryList.hidden = true;
     listStatus.textContent = 'Carregando lançamentos…';
 
     try {
-      const transactions = await listTransactions();
-      const entries = document.createDocumentFragment();
-      for (const transaction of transactions) {
-        entries.append(renderTransaction(transaction));
-      }
-      list.replaceChildren(entries);
+      transactions = await listTransactions();
+      showTransactions();
       listStatus.textContent = transactions.length === 0 ? 'Nenhum lançamento cadastrado.' : '';
     } catch {
       listStatus.textContent = 'Não foi possível carregar os lançamentos.';
@@ -60,7 +91,7 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
     fields.disabled = false;
   }
 
-  type.addEventListener('change', showSuggestions);
+  type.addEventListener('change', refreshTypeFields);
   retryList.addEventListener('click', () => {
     if (!fields.disabled) {
       void loadTransactions();
@@ -119,28 +150,38 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
         amountMinor,
         currency: 'BRL',
         competenceDate: data.get('competenceDate'),
+        categoryId: data.get('categoryId') || null,
         dueDate,
         dueTimeZone,
       });
       form.reset();
       dueDetails.open = false;
-      showSuggestions();
+      refreshTypeFields();
       saveStatus.textContent = 'Lançamento salvo.';
       await refreshTransactions();
-    } catch {
+    } catch (error) {
       saveStatus.textContent = '';
       saveError.textContent =
-        'Não foi possível salvar o lançamento. Confira os dados e tente novamente.';
+        error instanceof CategoryAssignmentError
+          ? 'Escolha uma categoria disponível e compatível com o tipo do lançamento.'
+          : 'Não foi possível salvar o lançamento. Confira os dados e tente novamente.';
     } finally {
       fields.disabled = false;
     }
   });
 
-  showSuggestions();
+  refreshTypeFields();
   void loadTransactions();
+
+  return (hierarchy) => {
+    categoryHierarchy = hierarchy;
+    categoryPaths = new Map(hierarchy.map(({ category, path }) => [category.id, path]));
+    showCategoryOptions();
+    showTransactions();
+  };
 }
 
-function renderTransaction(transaction) {
+function renderTransaction(transaction, categoryPath) {
   const entry = document.createElement('li');
   entry.className = 'transaction-entry';
 
@@ -153,6 +194,10 @@ function renderTransaction(transaction) {
     isIncome ? 'Receita' : 'Despesa',
     `Competência ${formatDate(transaction.competenceDate)}`,
   ];
+
+  if (categoryPath) {
+    facts.push(categoryPath);
+  }
 
   if (transaction.dueDate) {
     facts.push(`Vencimento ${formatDate(transaction.dueDate)}`);

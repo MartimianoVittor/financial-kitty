@@ -72,3 +72,156 @@ test('keeps the form and rejects a value with excess decimal places', async ({ p
   await expect(page.getByLabel('Valor (R$)')).toHaveValue('1,005');
   await expect(page.getByText('Nenhum lançamento cadastrado.')).toBeVisible();
 });
+
+test('registers a root category and a child and shows the hierarchy after reload', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Categorias', exact: true }).click();
+
+  const section = page.getByRole('region', { name: 'Categorias', exact: true });
+  const name = section.getByLabel('Nome da categoria');
+  const compatibility = section.getByLabel('Aceita');
+  const parent = section.getByLabel('Categoria superior');
+  const save = section.getByRole('button', { name: 'Salvar categoria' });
+  const list = section.getByRole('list', { name: 'Categorias cadastradas' });
+
+  await expect(section.getByText('Nenhuma categoria cadastrada.')).toBeVisible();
+  await name.fill('Moradia');
+  await compatibility.selectOption('expense');
+  await save.click();
+  await expect(list.getByText('Moradia', { exact: true })).toBeVisible();
+
+  await name.fill('Energia');
+  await compatibility.selectOption('expense');
+  await parent.selectOption({ label: 'Moradia' });
+  await save.click();
+
+  const branch = list
+    .getByRole('listitem')
+    .filter({ has: page.getByText('Moradia', { exact: true }) });
+  await expect(branch.getByRole('listitem').getByText('Energia', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(branch.getByRole('listitem').getByText('Energia', { exact: true })).toBeVisible();
+  await expect(parent.locator('option').filter({ hasText: 'Moradia / Energia' })).toHaveCount(1);
+  await expect(page.getByText('Nenhum lançamento cadastrado.')).toBeVisible();
+  const hasHorizontalOverflow = await page
+    .locator('html')
+    .evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(hasHorizontalOverflow).toBe(false);
+});
+
+test('keeps category input when a duplicate or incompatible category is rejected', async ({
+  page,
+}) => {
+  await page.goto('/');
+
+  const section = page.getByRole('region', { name: 'Categorias', exact: true });
+  const name = section.getByLabel('Nome da categoria');
+  const compatibility = section.getByLabel('Aceita');
+  const parent = section.getByLabel('Categoria superior');
+  const save = section.getByRole('button', { name: 'Salvar categoria' });
+  const list = section.getByRole('list', { name: 'Categorias cadastradas' });
+
+  await name.fill('Saúde');
+  await compatibility.selectOption('expense');
+  await save.click();
+  await expect(list.getByText('Saúde', { exact: true })).toBeVisible();
+
+  await name.fill('  SAU\u0301DE  ');
+  await compatibility.selectOption('both');
+  await save.click();
+  await expect(
+    section.getByText('Já existe uma categoria com esse nome neste nível.'),
+  ).toBeVisible();
+  await expect(name).toHaveValue('  SAU\u0301DE  ');
+  await expect(compatibility).toHaveValue('both');
+
+  await name.fill('Consultas');
+  await compatibility.selectOption('income');
+  await parent.selectOption({ label: 'Saúde' });
+  await save.click();
+  await expect(section.getByText('Escolha um tipo aceito pela categoria superior.')).toBeVisible();
+  await expect(name).toHaveValue('Consultas');
+  await expect(compatibility).toHaveValue('income');
+  await expect(parent.locator('option:checked')).toHaveText('Saúde');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+});
+
+test('classifies transactions with an optional category compatible with their type', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    try {
+      await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174071',
+        name: 'Despesas antigas',
+        compatibility: 'expense',
+        isActive: false,
+      });
+      await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174072',
+        name: 'Manutenção antiga',
+        parentId: '123e4567-e89b-42d3-a456-426614174071',
+        compatibility: 'expense',
+      });
+    } finally {
+      repository.close();
+    }
+  });
+  await page.reload();
+
+  const categorySelect = page.getByLabel('Categoria principal', { exact: true });
+  const expenseOption = categorySelect.locator('option').filter({ hasText: 'Moradia' });
+  const incomeOption = categorySelect.locator('option').filter({ hasText: 'Trabalho' });
+  await expect(categorySelect).toHaveValue('');
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  await expect(categories.getByText('Manutenção antiga', { exact: true })).toBeVisible();
+  await expect(
+    categorySelect.locator('option').filter({ hasText: 'Despesas antigas' }),
+  ).toHaveCount(0);
+  const name = categories.getByLabel('Nome da categoria');
+  const compatibility = categories.getByLabel('Aceita');
+  const saveCategory = categories.getByRole('button', { name: 'Salvar categoria' });
+
+  await name.fill('Moradia');
+  await compatibility.selectOption('expense');
+  await saveCategory.click();
+  await expect(expenseOption).toHaveCount(1);
+
+  await name.fill('Trabalho');
+  await compatibility.selectOption('income');
+  await saveCategory.click();
+  await expect(
+    categories.getByRole('list', { name: 'Categorias cadastradas' }).getByText('Trabalho'),
+  ).toBeVisible();
+
+  const type = page.getByLabel('Tipo', { exact: true });
+  await categorySelect.selectOption({ label: 'Moradia' });
+  await expect(incomeOption).toHaveCount(0);
+  await type.selectOption('income');
+  await expect(categorySelect).toHaveValue('');
+  await expect(expenseOption).toHaveCount(0);
+  await expect(incomeOption).toHaveCount(1);
+
+  await type.selectOption('expense');
+  await categorySelect.selectOption({ label: 'Moradia' });
+  await page.getByLabel('Descrição', { exact: true }).fill('Conta de luz de dezembro');
+  await page.getByLabel('Valor (R$)').fill('150,00');
+  await page.getByLabel('Competência').fill('2026-12-17');
+  await page.getByRole('button', { name: 'Salvar lançamento' }).click();
+
+  const entry = page
+    .getByRole('list', { name: 'Lançamentos cadastrados' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Conta de luz de dezembro' });
+  await expect(entry).toContainText('Moradia');
+  await page.reload();
+  await expect(entry).toContainText('Moradia');
+});

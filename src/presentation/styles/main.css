@@ -32,12 +32,40 @@ body {
   font-size: 1.5rem;
 }
 
-.workspace {
+.header-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.app-header a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+.app-header a:focus-visible {
+  outline-color: #fff;
+}
+
+.workspace,
+.category-layout {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
   align-items: start;
   gap: 1.25rem;
+}
+
+.workspace {
   padding-block: 1.5rem;
+}
+
+.category-panel {
+  grid-column: 1 / -1;
+}
+
+.category-layout > * {
+  min-width: 0;
 }
 
 .panel {
@@ -183,10 +211,25 @@ button:disabled {
   margin-top: 0.75rem;
 }
 
-.transaction-list {
+.transaction-list,
+.category-list,
+.category-children {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.category-entry {
+  padding-block: 0.65rem;
+  padding-inline-start: min(calc(var(--category-depth) * 0.9rem), 3rem);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.category-entry p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 .transaction-entry {
@@ -220,7 +263,8 @@ button:disabled {
 }
 
 @media (max-width: 48rem) {
-  .workspace {
+  .workspace,
+  .category-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }

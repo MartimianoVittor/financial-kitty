@@ -9,8 +9,11 @@
   <body>
     <div id="app">
       <header class="app-header">
-        <div class="page-width">
+        <div class="page-width header-content">
           <h1>Financial Kitty</h1>
+          <nav aria-label="Seções">
+            <a href="#categories">Categorias</a>
+          </nav>
         </div>
       </header>
 
@@ -24,6 +27,13 @@
                 <select id="transaction-type" name="type">
                   <option value="expense">Despesa</option>
                   <option value="income">Receita</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="transaction-category">Categoria principal</label>
+                <select id="transaction-category" name="categoryId">
+                  <option value="">Sem categoria</option>
                 </select>
               </div>
 
@@ -95,6 +105,58 @@
             role="list"
             aria-label="Lançamentos cadastrados"
           ></ul>
+        </section>
+
+        <section
+          id="categories"
+          class="panel category-panel"
+          aria-labelledby="categories-title"
+          tabindex="-1"
+        >
+          <h2 id="categories-title">Categorias</h2>
+          <div class="category-layout">
+            <form id="category-form">
+              <fieldset id="category-fields" disabled>
+                <div class="field">
+                  <label for="category-name">Nome da categoria</label>
+                  <input id="category-name" name="name" type="text" required />
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="category-compatibility">Aceita</label>
+                    <select id="category-compatibility" name="compatibility" required>
+                      <option value="" selected disabled>Selecione</option>
+                      <option value="income">Receitas</option>
+                      <option value="expense">Despesas</option>
+                      <option value="both">Receitas e despesas</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="category-parent">Categoria superior</label>
+                    <select id="category-parent" name="parentId">
+                      <option value="">Nenhuma</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="primary-button" type="submit">Salvar categoria</button>
+              </fieldset>
+              <p id="category-save-status" class="feedback" role="status"></p>
+            </form>
+            <div>
+              <p id="category-list-status" class="list-status" role="status">
+                Carregando categorias…
+              </p>
+              <button id="category-retry" class="secondary-button" type="button" hidden>
+                Tentar carregar novamente
+              </button>
+              <ul
+                id="category-list"
+                class="category-list"
+                role="list"
+                aria-label="Categorias cadastradas"
+              ></ul>
+            </div>
+          </div>
         </section>
       </main>
     </div>

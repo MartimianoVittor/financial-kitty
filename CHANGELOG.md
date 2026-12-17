@@ -4,6 +4,14 @@ Este documento registra as mudanças relevantes do Financial Kitty. As alteraç�
 
 ## Não publicado
 
+### Lançamentos locais
+
+- Operações monetárias em BRL, datas de calendário, datas de referência por fuso e situação de prazo.
+- Cadastro de receitas e despesas com descrições sugeridas ou digitadas e vencimento opcional.
+- Persistência no IndexedDB e listagem por competência após recarregar a página.
+- Carregamento da interface pelo Vite ou pelo Live Server.
+- Testes automatizados do domínio, dos casos de uso, da persistência e do fluxo de cadastro em navegador.
+
 ### Estrutura e desenvolvimento
 
 - Inicialização da aplicação web com Vite, HTML, CSS e JavaScript modular.

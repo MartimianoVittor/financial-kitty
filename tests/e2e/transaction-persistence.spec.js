@@ -146,3 +146,78 @@ test('allows only one concurrent insert of the same ID', async ({ page }) => {
   expect(result.outcomes.sort()).toEqual(['ConstraintError', 'fulfilled']);
   expect(result.all).toEqual([result.saved]);
 });
+
+test('validates the current category hierarchy during transaction insertion', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { registerTransaction } =
+      await import('/src/application/transactions/transaction-use-cases.js');
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const databaseName = 'transaction-classification-test';
+    const categoryRepository = await openCategoryRepository(databaseName);
+    const transactionRepository = await openTransactionRepository(databaseName);
+
+    try {
+      const parent = await categoryRepository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174061',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      const child = await categoryRepository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174062',
+        parentId: parent.id,
+        name: 'Energia',
+        compatibility: 'expense',
+      });
+      const input = {
+        type: 'expense',
+        description: 'Conta de luz',
+        amountMinor: 15000,
+        currency: 'BRL',
+        competenceDate: '2026-12-17',
+        categoryId: child.id,
+      };
+      const saved = await registerTransaction(input, transactionRepository);
+      const invalidCategories = await Promise.allSettled([
+        registerTransaction({ ...input, type: 'income' }, transactionRepository),
+        registerTransaction(
+          { ...input, categoryId: '123e4567-e89b-42d3-a456-426614174063' },
+          transactionRepository,
+        ),
+      ]);
+
+      const otherConnection = await new Promise((resolve, reject) => {
+        const request = globalThis.indexedDB.open(databaseName);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const update = otherConnection.transaction('categories', 'readwrite');
+          update.oncomplete = resolve;
+          update.onabort = () => reject(update.error);
+          update.objectStore('categories').put({ ...parent, isActive: false });
+        });
+      } finally {
+        otherConnection.close();
+      }
+
+      const unavailable = await Promise.allSettled([
+        registerTransaction(input, transactionRepository),
+      ]);
+      const failures = [...invalidCategories, ...unavailable].map((outcome) =>
+        outcome.status === 'rejected' ? outcome.reason.name : outcome.status,
+      );
+      return { saved, categoryId: child.id, failures, stored: await transactionRepository.list() };
+    } finally {
+      transactionRepository.close();
+      categoryRepository.close();
+    }
+  });
+
+  expect(result.failures).toEqual(['RangeError', 'RangeError', 'RangeError']);
+  expect(result.saved.categoryId).toBe(result.categoryId);
+  expect(result.stored).toEqual([result.saved]);
+});

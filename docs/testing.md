@@ -20,9 +20,24 @@ As verificações automatizadas ajudam a detectar regressões, proteger as regra
 ```text
 tests/
 ├── unit/
+│   ├── application/
+│   │   └── transactions/
+│   │       ├── create-local-transaction.test.js
+│   │       └── transaction-use-cases.test.js
+│   ├── domain/
+│   │   ├── dates/
+│   │   │   ├── calendar-date.test.js
+│   │   │   └── reference-date.test.js
+│   │   ├── money/
+│   │   │   └── money.test.js
+│   │   └── transactions/
+│   │       ├── due-status.test.js
+│   │       ├── transaction-draft.test.js
+│   │       └── transaction.test.js
 │   └── environment.test.js
 └── e2e/
-    └── app.spec.js
+    ├── app.spec.js
+    └── transaction-persistence.spec.js
 ```
 
 O Vitest utiliza o ambiente Node.js e importações explícitas das funções de teste. Sua configuração reconhece arquivos `*.test.js` em `tests/unit/` e `tests/integration/`. O diretório de integração será criado quando houver casos de teste reais.
@@ -64,8 +79,10 @@ npx playwright install --with-deps chromium firefox webkit
 
 ## Testes existentes
 
-- Vitest: um teste aritmético de diagnóstico para verificar o funcionamento do ambiente. Será substituído por testes reais quando as primeiras regras forem implementadas.
-- Playwright: um teste básico de carregamento, título do documento e visibilidade do cabeçalho principal, executado em cinco projetos.
+- Vitest cobre criação, comparação, soma, subtração, parsing e arredondamento monetário, incluindo erros, limites e imutabilidade. O teste aritmético de diagnóstico do ambiente continua presente. [Domínio monetário](domain.md)
+- A suíte do domínio também cobre datas de calendário, ordenação, limites de períodos, data de referência por fuso e situação de prazo. Os testes de fuso usam instantes fixos para verificar a virada do dia entre localidades. [Datas, períodos e prazos](dates.md)
+- Vitest também cobre a validação de transações, a criação de IDs locais e os casos de uso de cadastro e ordenação.
+- Playwright cobre carregamento da página, cadastro com descrição sugerida ou digitada, rejeição de valores com precisão excessiva e persistência após recarregar. Os testes de repositório verificam reabertura do IndexedDB, IDs duplicados e inserções concorrentes de um mesmo ID.
 
 | Projeto Playwright | Perfil            |
 | ------------------ | ----------------- |
@@ -89,7 +106,7 @@ O build de produção é verificado separadamente. Os testes E2E atuais não exe
 
 Será utilizada uma estratégia híbrida de TDD, especialmente para regras críticas: escrever um teste que falhe pelo motivo esperado, implementar a solução mínima e refatorar mantendo o comportamento verificado. Cada teste deve ter objetivo claro, dados controlados e asserções significativas.
 
-Testes de IndexedDB em navegador real, build de produção, PWA, offline, sincronização e dispositivos físicos serão adicionados conforme a implementação. A aprovação dos testes atuais não implica cobertura das funcionalidades financeiras nem certificação de segurança ou acessibilidade.
+Os testes de IndexedDB já rodam nos navegadores do Playwright. A cobertura poderá incluir a execução do build de produção, PWA, uso offline, sincronização e aparelhos físicos conforme essas etapas avancem.
 
 ## Integração contínua
 

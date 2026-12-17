@@ -10,15 +10,16 @@ O projeto é desenvolvido incrementalmente, com atenção à qualidade de códig
 
 ## Estado do desenvolvimento
 
-**Em desenvolvimento — finalização da infraestrutura inicial.**
+**Em desenvolvimento — cadastro e listagem local de lançamentos.**
 
 A estrutura inicial da aplicação, as ferramentas de qualidade, os testes automatizados e a integração contínua estão configurados.
 
-As funcionalidades financeiras serão implementadas nas próximas etapas. O aplicativo ainda não está preparado para armazenar informações financeiras reais.
+Cadastre receitas e despesas em BRL com uma descrição sugerida ou digitada. A competência é obrigatória. O vencimento e seu fuso são opcionais. A lista é ordenada da competência mais recente para a mais antiga.
+
+Os lançamentos ficam no IndexedDB do navegador e reaparecem após recarregar a página no mesmo endereço. Nesta etapa de desenvolvimento, use dados fictícios.
 
 ## Funcionalidades planejadas
 
-- Receitas e despesas.
 - Contas a pagar e a receber.
 - Categorias personalizáveis.
 - Dashboard configurável.
@@ -50,14 +51,12 @@ As funcionalidades financeiras serão implementadas nas próximas etapas. O apli
 
 ## Arquitetura
 
-A arquitetura planejada é organizada em quatro camadas:
+A primeira versão do fluxo de lançamentos utiliza quatro camadas.
 
 - **Presentation:** interface e interação com o usuário.
 - **Application:** coordenação dos casos de uso.
 - **Domain:** entidades, conceitos e regras de negócio.
 - **Infrastructure:** persistência, sincronização e integrações externas.
-
-As camadas serão implementadas progressivamente, conforme as necessidades do projeto.
 
 Para conhecer as decisões técnicas e a arquitetura-alvo, consulte a [documentação arquitetural](docs/architecture.md).
 
@@ -85,7 +84,7 @@ Consulte a documentação de testes para informações adicionais sobre dependê
 
     npm run dev
 
-Acesse o endereço local apresentado pelo Vite.
+Acesse o endereço local apresentado pelo Vite. Também é possível abrir `index.html` pelo Live Server. Cada origem do navegador (protocolo, host e porta) tem sua própria base IndexedDB.
 
 ### Build de produção
 
@@ -133,6 +132,8 @@ Os testes devem utilizar exclusivamente dados fictícios.
 ## Documentação
 
 - [Arquitetura de software](docs/architecture.md)
+- [Domínio monetário](docs/domain.md)
+- [Datas, períodos e prazos](docs/dates.md)
 - [Testes e qualidade](docs/testing.md)
 - [Histórico de alterações](CHANGELOG.md)
 - [Convenções de desenvolvimento](CONTRIBUTING.md)

@@ -53,3 +53,6 @@ Thumbs.db
 
 # Compressed files
 *.zip
+
+# Private project continuity logs
+/docs/LOGs/

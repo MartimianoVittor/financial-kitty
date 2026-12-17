@@ -6,7 +6,7 @@ O Financial Kitty é projetado como uma aplicação web modular de gestão finan
 
 ## Estado atual
 
-A implementação existente contém a estrutura mínima da aplicação e a infraestrutura de desenvolvimento. As regras financeiras, a persistência, a autenticação, a sincronização e a instalação como PWA ainda não foram implementadas.
+A implementação atual permite cadastrar e listar receitas e despesas em BRL com armazenamento local no IndexedDB. O domínio cobre operações monetárias, datas, períodos, referência por fuso e situação de prazo. A arquitetura planejada inclui autenticação, sincronização e instalação como PWA.
 
 Tecnologias em uso: HTML, CSS, JavaScript com ES Modules, Vite, Node.js e npm para desenvolvimento. As ferramentas de qualidade estão descritas em [Testes](testing.md).
 
@@ -14,6 +14,23 @@ Tecnologias em uso: HTML, CSS, JavaScript com ES Modules, Vite, Node.js e npm pa
 
 ```text
 src/
+├── application/
+│   └── transactions/
+│       ├── create-local-transaction.js
+│       └── transaction-use-cases.js
+├── domain/
+│   ├── dates/
+│   │   ├── calendar-date.js
+│   │   └── reference-date.js
+│   ├── money/
+│   │   └── money.js
+│   └── transactions/
+│       ├── due-status.js
+│       ├── transaction-draft.js
+│       └── transaction.js
+├── infrastructure/
+│   └── persistence/
+│       └── indexeddb-transaction-repository.js
 ├── main.js
 └── presentation/
     ├── app.js
@@ -21,11 +38,17 @@ src/
         └── main.css
 ```
 
-O documento `index.html` fornece o elemento de montagem `#app` e carrega `src/main.js`. O ponto de entrada importa os estilos, localiza o elemento de montagem e inicializa a apresentação. A função `renderApp` cria a estrutura semântica inicial por meio das APIs do DOM.
+O documento `index.html` define o formulário e a lista, carrega a folha de estilos e inicializa `src/main.js`. O ponto de entrada conecta `renderApp` aos casos de uso, ao parser monetário e ao repositório. A apresentação atualiza o DOM conforme o usuário interage e as operações terminam.
 
-## Arquitetura planejada
+O caso de uso de cadastro cria uma transação local e aguarda a gravação no IndexedDB. O de listagem lê o repositório e ordena as transações por competência decrescente, preservando a ordem retornada em caso de empate.
 
-O código será organizado em quatro camadas, criadas conforme suas responsabilidades forem necessárias.
+`src/domain/money/money.js` concentra as operações monetárias e funciona independentemente da apresentação e do armazenamento. [Domínio monetário](domain.md)
+
+`src/domain/dates/` valida e compara datas, aplica os limites dos períodos e obtém a data de referência em um fuso. `src/domain/transactions/due-status.js` usa essa data para calcular a situação de prazo da obrigação. [Datas, períodos e prazos](dates.md)
+
+## Camadas
+
+O fluxo atual usa as quatro camadas. A tabela inclui as responsabilidades previstas para sua evolução.
 
 | Camada         | Responsabilidade                                                                     |
 | -------------- | ------------------------------------------------------------------------------------ |
@@ -44,9 +67,9 @@ Presentation → Application → Domain
 
 O domínio não deve depender de componentes de interface, do DOM ou de tecnologias de persistência. A camada de aplicação utiliza contratos quando necessário, e a infraestrutura fornece as respectivas implementações. O ponto de composição conecta essas dependências. A inversão de dependências será aplicada seletivamente, sem abstrações prematuras.
 
-## Tecnologias previstas
+## Tecnologias em uso e previstas
 
-| Área                               | Escolha planejada                                           |
+| Área                               | Tecnologia                                                  |
 | ---------------------------------- | ----------------------------------------------------------- |
 | Interface                          | HTML semântico, CSS responsivo e JavaScript nativo          |
 | Navegação                          | SPA com roteamento por hash                                 |
@@ -58,15 +81,15 @@ O domínio não deve depender de componentes de interface, do DOM ou de tecnolog
 | Backup                             | JSON versionado, com validação e restauração controlada     |
 | Publicação                         | Vercel para a aplicação web; Supabase para serviços remotos |
 
-Essas escolhas representam a arquitetura-alvo e não indicam que as bibliotecas ou serviços já estejam instalados, configurados ou disponíveis.
+HTML, CSS, JavaScript e IndexedDB dão suporte ao fluxo atual. As demais escolhas da tabela integram a arquitetura-alvo.
 
 ## Dados e integridade
 
-A estratégia planejada é local-first: operações locais devem ser persistidas antes da confirmação remota, com estados de sincronização explícitos. A sincronização exigirá autenticação, isolamento por usuário, controle de concorrência e tratamento de conflitos. O acesso local e remoto deverá respeitar a separação dos dados de cada perfil.
+A interface confirma o cadastro após a conclusão da gravação local. O repositório rejeita IDs duplicados e preserva o registro existente. A sincronização planejada exigirá autenticação, isolamento por usuário, controle de concorrência e tratamento de conflitos.
 
-Valores monetários serão representados em unidades monetárias mínimas por inteiros seguros, com regras centralizadas de arredondamento. Datas financeiras e instantes técnicos terão representações distintas. Essas regras serão detalhadas na documentação do domínio conforme forem implementadas.
+O módulo monetário representa valores em centavos inteiros seguros e centraliza o arredondamento. O domínio representa datas financeiras no formato `YYYY-MM-DD` e recebe instantes explicitamente para calcular datas de referência.
 
-O backup deverá ser validado antes da restauração, com controle de versão do formato e proteção contra perda de dados. Nenhum desses mecanismos deve ser considerado operacional nesta etapa.
+Backup e restauração são etapas futuras. A validação deverá considerar a versão do formato e a proteção contra perda de dados.
 
 ## Princípios técnicos
 
@@ -80,6 +103,6 @@ O backup deverá ser validado antes da restauração, com controle de versão do
 
 ## Evolução da arquitetura
 
-As próximas etapas introduzirão conceitos de dinheiro e datas, regras do domínio e uma primeira fatia funcional de transações. A estrutura será ampliada somente quando necessária. Decisões arquiteturais relevantes poderão ser registradas em ADRs, preservando as justificativas e consequências de cada escolha.
+A estrutura será ampliada conforme os próximos incrementos. Decisões arquiteturais relevantes poderão ser registradas em ADRs, preservando as justificativas e consequências de cada escolha.
 
 Veja também [Testes](testing.md) e [Segurança](../SECURITY.md).

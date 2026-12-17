@@ -4,6 +4,13 @@ Este documento registra as mudanças relevantes do Financial Kitty. As alteraç�
 
 ## Não publicado
 
+### Categorias
+
+- Cadastro e listagem de categorias hierárquicas, com compatibilidade para receitas, despesas ou ambas.
+- Categoria principal opcional no cadastro de lançamentos, com validação de compatibilidade e disponibilidade na gravação.
+- Migração do IndexedDB da versão 1 para a 2, acrescentando o armazenamento de categorias e preservando os lançamentos existentes.
+- Testes de retomada da migração após fechar uma conexão antiga, persistência e unicidade em cadastros simultâneos.
+
 ### Lançamentos locais
 
 - Operações monetárias em BRL, datas de calendário, datas de referência por fuso e situação de prazo.

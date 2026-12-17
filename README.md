@@ -10,18 +10,20 @@ O projeto é desenvolvido incrementalmente, com atenção à qualidade de códig
 
 ## Estado do desenvolvimento
 
-**Em desenvolvimento — cadastro e listagem local de lançamentos.**
+**Em desenvolvimento — lançamentos e categorias hierárquicas com armazenamento local.**
 
 A estrutura inicial da aplicação, as ferramentas de qualidade, os testes automatizados e a integração contínua estão configurados.
 
 Cadastre receitas e despesas em BRL com uma descrição sugerida ou digitada. A competência é obrigatória. O vencimento e seu fuso são opcionais. A lista é ordenada da competência mais recente para a mais antiga.
 
-Os lançamentos ficam no IndexedDB do navegador e reaparecem após recarregar a página no mesmo endereço. Nesta etapa de desenvolvimento, use dados fictícios.
+Em **Categorias**, cadastre categorias raiz ou filhas que aceitam receitas, despesas ou ambas. Ao registrar um lançamento, você pode escolher uma categoria principal disponível e compatível com o tipo.
+
+Os lançamentos e as categorias ficam no IndexedDB do navegador e reaparecem após recarregar a página no mesmo endereço. Nesta etapa de desenvolvimento, use dados fictícios.
 
 ## Funcionalidades planejadas
 
 - Contas a pagar e a receber.
-- Categorias personalizáveis.
+- Edição, reorganização e mesclagem de categorias.
 - Dashboard configurável.
 - Gráficos e relatórios financeiros.
 - Comparação entre períodos.

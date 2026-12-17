@@ -51,6 +51,20 @@ describe('createTransactionDraft', () => {
     expect(draft.dueTimeZone).toBeNull();
   });
 
+  test('keeps one normalized category ID when the transaction is classified', () => {
+    const categoryId = '123e4567-e89b-42d3-a456-426614174050';
+    const draft = createTransactionDraft({ ...expenseInput, categoryId: categoryId.toUpperCase() });
+
+    expect(draft.categoryId).toBe(categoryId);
+  });
+
+  test('keeps the existing shape when the category is missing or null', () => {
+    const original = createTransactionDraft(expenseInput);
+
+    expect(original).not.toHaveProperty('categoryId');
+    expect(createTransactionDraft({ ...expenseInput, categoryId: null })).toEqual(original);
+  });
+
   test.each([
     ['unsupported type', { type: 'transfer' }, RangeError],
     ['non-string type', { type: 3 }, TypeError],
@@ -68,6 +82,8 @@ describe('createTransactionDraft', () => {
     ['due time zone without due date', { dueDate: null }, RangeError],
     ['unknown due time zone', { dueTimeZone: 'Invalid/Zone' }, RangeError],
     ['non-string due time zone', { dueTimeZone: 3 }, TypeError],
+    ['multiple category IDs', { categoryId: ['invalid'] }, TypeError],
+    ['invalid category ID', { categoryId: 'invalid-id' }, RangeError],
   ])('rejects %s', (_, changes, ErrorClass) => {
     expect(() => createTransactionDraft({ ...expenseInput, ...changes })).toThrow(ErrorClass);
   });

@@ -4,9 +4,100 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Financial Kitty</title>
+    <link rel="stylesheet" href="./src/presentation/styles/main.css" />
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="app">
+      <header class="app-header">
+        <div class="page-width">
+          <h1>Financial Kitty</h1>
+        </div>
+      </header>
+
+      <main class="page-width workspace">
+        <section class="panel" aria-labelledby="form-title">
+          <h2 id="form-title">Novo lançamento</h2>
+          <form id="transaction-form">
+            <fieldset id="transaction-fields" disabled>
+              <div class="field">
+                <label for="transaction-type">Tipo</label>
+                <select id="transaction-type" name="type">
+                  <option value="expense">Despesa</option>
+                  <option value="income">Receita</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="transaction-description">Descrição</label>
+                <input id="transaction-description" name="description" type="text" required />
+                <div
+                  id="description-suggestions"
+                  class="suggestions"
+                  role="group"
+                  aria-label="Sugestões de descrição"
+                ></div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="transaction-amount">Valor (R$)</label>
+                  <input
+                    id="transaction-amount"
+                    name="amount"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0,00"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="transaction-competence">Competência</label>
+                  <input id="transaction-competence" name="competenceDate" type="date" required />
+                </div>
+              </div>
+
+              <details class="due-details">
+                <summary>Detalhes do vencimento</summary>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="transaction-due">Vencimento</label>
+                    <input id="transaction-due" name="dueDate" type="date" />
+                  </div>
+                  <div class="field">
+                    <label for="transaction-time-zone">Fuso do vencimento</label>
+                    <input
+                      id="transaction-time-zone"
+                      name="dueTimeZone"
+                      type="text"
+                      placeholder="Europe/Lisbon"
+                    />
+                  </div>
+                </div>
+              </details>
+
+              <button class="primary-button" type="submit">Salvar lançamento</button>
+            </fieldset>
+
+            <p id="save-error" class="feedback feedback-error" role="alert"></p>
+            <p id="save-status" class="feedback" role="status"></p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="list-title">
+          <h2 id="list-title">Lançamentos</h2>
+          <p id="list-status" class="list-status" role="status">Carregando lançamentos…</p>
+          <button id="retry-list" class="secondary-button" type="button" hidden>
+            Tentar novamente
+          </button>
+          <ul
+            id="transaction-list"
+            class="transaction-list"
+            role="list"
+            aria-label="Lançamentos cadastrados"
+          ></ul>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

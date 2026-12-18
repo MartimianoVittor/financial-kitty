@@ -306,3 +306,95 @@ test('updates the transaction picker and preserves history when a category is de
   await expect(categoryButton('Ativar Moradia / Aluguel')).toBeEnabled();
   await expect(savedEntry).toContainText('Moradia / Energia');
 });
+
+test('renames a category and updates the paths of existing transactions', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const { registerTransaction } =
+      await import('/src/application/transactions/transaction-use-cases.js');
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const categories = await openCategoryRepository();
+    const transactions = await openTransactionRepository();
+    try {
+      const parent = await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174111',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      const child = await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174112',
+        name: 'Energia',
+        parentId: parent.id,
+        compatibility: 'expense',
+      });
+      await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174113',
+        name: 'Saúde',
+        compatibility: 'expense',
+      });
+      await registerTransaction(
+        {
+          type: 'expense',
+          description: 'Conta de luz anterior',
+          amountMinor: 15000,
+          currency: 'BRL',
+          competenceDate: '2026-12-17',
+          categoryId: child.id,
+        },
+        transactions,
+      );
+    } finally {
+      transactions.close();
+      categories.close();
+    }
+  });
+  await page.reload();
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const rename = categories.getByRole('button', { name: 'Renomear Moradia', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Renomear categoria', exact: true });
+  const name = dialog.getByLabel('Novo nome');
+  const savedEntry = page
+    .getByRole('list', { name: 'Lançamentos cadastrados' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Conta de luz anterior' });
+  const categorySelect = page.getByLabel('Categoria principal', { exact: true });
+  await categorySelect.selectOption({ label: 'Moradia / Energia' });
+  const selectedCategoryId = await categorySelect.inputValue();
+  await expect(savedEntry).toContainText('Moradia / Energia');
+
+  await rename.click();
+  await expect(name).toHaveValue('Moradia');
+  await name.fill('Nome descartado');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toBeHidden();
+
+  await rename.click();
+  await expect(name).toHaveValue('Moradia');
+  await name.fill('  SAU\u0301DE  ');
+  const save = dialog.getByRole('button', { name: 'Salvar nome' });
+  await save.click();
+  await expect(
+    dialog.getByText('Já existe uma categoria com esse nome neste nível.'),
+  ).toBeVisible();
+  await expect(name).toHaveValue('  SAU\u0301DE  ');
+
+  await name.fill('Casa');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    categories.getByRole('button', { name: 'Renomear Casa / Energia', exact: true }),
+  ).toBeVisible();
+  await expect(categorySelect).toHaveValue(selectedCategoryId);
+  await expect(categorySelect.locator('option:checked')).toHaveText('Casa / Energia');
+  await expect(savedEntry).toContainText('Casa / Energia');
+
+  await page.reload();
+  await expect(savedEntry).toContainText('Casa / Energia');
+  await expect(
+    categories.getByRole('button', { name: 'Renomear Casa', exact: true }),
+  ).toBeVisible();
+});

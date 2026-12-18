@@ -26,7 +26,13 @@ const nameCollator = new Intl.Collator('pt-BR');
 
 export function renderCategories(
   section,
-  { registerCategory, listCategories, changeCategoryActivation, onCategoriesLoaded },
+  {
+    registerCategory,
+    listCategories,
+    changeCategoryActivation,
+    renameCategory,
+    onCategoriesLoaded,
+  },
 ) {
   const form = section.querySelector('#category-form');
   const fields = section.querySelector('#category-fields');
@@ -36,12 +42,25 @@ export function renderCategories(
   const listStatus = section.querySelector('#category-list-status');
   const actionStatus = section.querySelector('#category-action-status');
   const retry = section.querySelector('#category-retry');
+  const renameDialog = section.querySelector('#category-rename-dialog');
+  const renameForm = section.querySelector('#category-rename-form');
+  const renameFields = section.querySelector('#category-rename-fields');
+  const renameName = section.querySelector('#category-rename-name');
+  const renameStatus = section.querySelector('#category-rename-status');
+  const cancelRename = section.querySelector('#category-rename-cancel');
+  let editingCategoryId;
 
   function setBusy(busy) {
     fields.disabled = busy;
     for (const button of list.querySelectorAll('button[data-category-id]')) {
       button.disabled = busy;
     }
+  }
+
+  function focusCategoryAction(categoryId, action) {
+    list
+      .querySelector(`button[data-category-id="${categoryId}"][data-category-action="${action}"]`)
+      ?.focus({ preventScroll: true });
   }
 
   async function refreshCategories() {
@@ -107,7 +126,17 @@ export function renderCategories(
       return;
     }
 
-    const { categoryId, nextActive } = button.dataset;
+    const { categoryId, categoryAction, categoryName, nextActive } = button.dataset;
+    if (categoryAction === 'rename') {
+      editingCategoryId = categoryId;
+      renameName.value = categoryName;
+      renameStatus.textContent = '';
+      renameStatus.classList.remove('feedback-error');
+      renameDialog.showModal();
+      renameName.select();
+      return;
+    }
+
     setBusy(true);
     actionStatus.classList.remove('feedback-error');
     actionStatus.textContent = 'Atualizando categoria…';
@@ -122,9 +151,47 @@ export function renderCategories(
     } finally {
       setBusy(false);
       if (document.activeElement === document.body || document.activeElement === button) {
-        list
-          .querySelector(`button[data-category-id="${categoryId}"]`)
-          ?.focus({ preventScroll: true });
+        focusCategoryAction(categoryId, categoryAction);
+      }
+    }
+  });
+
+  cancelRename.addEventListener('click', () => renameDialog.close());
+  renameDialog.addEventListener('cancel', (event) => {
+    if (renameFields.disabled) {
+      event.preventDefault();
+    }
+  });
+
+  renameForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (fields.disabled) {
+      return;
+    }
+
+    setBusy(true);
+    renameFields.disabled = true;
+    renameStatus.classList.remove('feedback-error');
+    renameStatus.textContent = 'Salvando nome…';
+
+    try {
+      await renameCategory(editingCategoryId, renameName.value);
+      actionStatus.classList.remove('feedback-error');
+      actionStatus.textContent = 'Categoria renomeada.';
+      await refreshCategories();
+      renameDialog.close();
+    } catch (error) {
+      renameStatus.classList.add('feedback-error');
+      renameStatus.textContent =
+        SAVE_ERROR_MESSAGES.get(error?.message) ??
+        'Não foi possível renomear a categoria. Tente novamente.';
+    } finally {
+      renameFields.disabled = false;
+      setBusy(false);
+      if (renameDialog.open) {
+        renameName.focus();
+      } else {
+        focusCategoryAction(editingCategoryId, 'rename');
       }
     }
   });
@@ -188,7 +255,7 @@ function renderCategory(category, path, depth, categories) {
   const content = document.createElement('div');
   const name = document.createElement('strong');
   const details = document.createElement('p');
-  const toggle = document.createElement('button');
+  const actions = document.createElement('div');
   const compatibility = COMPATIBILITY_LABELS[category.compatibility];
   const isInactive = category.isActive === false;
   const action = isInactive ? 'Ativar' : 'Desativar';
@@ -204,16 +271,29 @@ function renderCategory(category, path, depth, categories) {
   }
   details.textContent = facts.join(' · ');
 
-  toggle.type = 'button';
-  toggle.className = 'secondary-button category-activation';
-  toggle.textContent = action;
-  toggle.setAttribute('aria-label', `${action} ${path}`);
-  toggle.dataset.categoryId = category.id;
+  const rename = createCategoryAction('Renomear', 'rename', path, category.id);
+  rename.dataset.categoryName = category.name;
+  rename.setAttribute('aria-haspopup', 'dialog');
+  const toggle = createCategoryAction(action, 'activation', path, category.id);
   toggle.dataset.nextActive = String(isInactive);
-  toggle.disabled = true;
+
+  actions.className = 'category-actions';
+  actions.append(rename, toggle);
 
   content.append(name, details);
-  entry.append(content, toggle);
+  entry.append(content, actions);
   item.append(entry);
   return item;
+}
+
+function createCategoryAction(label, action, path, id) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary-button';
+  button.textContent = label;
+  button.setAttribute('aria-label', `${label} ${path}`);
+  button.dataset.categoryId = id;
+  button.dataset.categoryAction = action;
+  button.disabled = true;
+  return button;
 }

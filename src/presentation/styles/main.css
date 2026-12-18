@@ -236,8 +236,31 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.category-activation {
+.category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.category-actions .secondary-button {
   margin: 0;
+}
+
+.category-dialog {
+  inline-size: min(calc(100% - 2rem), 26rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  color: inherit;
+}
+
+.category-dialog::backdrop {
+  background: rgb(29 45 38 / 45%);
+}
+
+.category-dialog h3 {
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
 }
 
 .category-entry p {

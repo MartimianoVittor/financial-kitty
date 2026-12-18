@@ -167,6 +167,29 @@
               ></ul>
             </div>
           </div>
+
+          <dialog
+            id="category-rename-dialog"
+            class="category-dialog"
+            aria-labelledby="category-rename-title"
+          >
+            <h3 id="category-rename-title">Renomear categoria</h3>
+            <form id="category-rename-form">
+              <fieldset id="category-rename-fields">
+                <div class="field">
+                  <label for="category-rename-name">Novo nome</label>
+                  <input id="category-rename-name" name="name" type="text" required autofocus />
+                </div>
+                <div class="category-actions">
+                  <button class="primary-button" type="submit">Salvar nome</button>
+                  <button id="category-rename-cancel" class="secondary-button" type="button">
+                    Cancelar
+                  </button>
+                </div>
+              </fieldset>
+              <p id="category-rename-status" class="feedback" role="status"></p>
+            </form>
+          </dialog>
         </section>
       </main>
     </div>

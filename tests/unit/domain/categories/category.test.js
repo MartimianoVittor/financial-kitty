@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   createCategory,
   isCategoryAvailable,
+  renameCategory,
   setCategoryActive,
 } from '../../../../src/domain/categories/category.js';
 
@@ -265,5 +266,65 @@ describe('category availability', () => {
     expect(() => isCategoryAvailable(descendant.id, [cyclicParent, descendant])).toThrow(
       'Category hierarchy contains a cycle',
     );
+  });
+});
+
+describe('renameCategory', () => {
+  const root = {
+    id: '123e4567-e89b-42d3-a456-426614174101',
+    name: 'Moradia',
+    compatibility: 'expense',
+  };
+  const categoryId = '123e4567-e89b-42d3-a456-426614174102';
+
+  test('normalizes the name and preserves the identity, parent and own activation', () => {
+    const parent = createCategory(root);
+    const category = createCategory(
+      { ...root, id: categoryId, name: 'Energia', parentId: parent.id, isActive: false },
+      [parent],
+    );
+    const renamed = renameCategory(category, '  Energia   Ele\u0301trica  ', [parent, category]);
+
+    expect(renamed).toEqual({ ...category, name: 'Energia Elétrica' });
+    expect(Object.isFrozen(renamed)).toBe(true);
+    expect(category.name).toBe('Energia');
+  });
+
+  test('allows a capitalization change on the same category', () => {
+    const category = createCategory(root);
+
+    expect(renameCategory(category, 'MORADIA', [category])).toEqual({
+      ...category,
+      name: 'MORADIA',
+    });
+  });
+
+  test('rejects the equivalent name of another category in the same level', () => {
+    const category = createCategory(root);
+    const sibling = createCategory({ ...root, id: categoryId, name: 'Saúde' }, [category]);
+
+    expect(() => renameCategory(category, '  SAU\u0301DE  ', [category, sibling])).toThrow(
+      'Category name already exists under the same parent',
+    );
+    expect(category.name).toBe('Moradia');
+  });
+
+  test('allows using a name from a different level', () => {
+    const parent = createCategory(root);
+    const child = createCategory(
+      { ...root, id: categoryId, name: 'Energia', parentId: parent.id },
+      [parent],
+    );
+
+    expect(renameCategory(parent, 'Energia', [parent, child]).name).toBe('Energia');
+  });
+
+  test.each([
+    [null, TypeError],
+    ['  ', RangeError],
+  ])('rejects invalid names %j', (name, ErrorClass) => {
+    const category = createCategory(root);
+
+    expect(() => renameCategory(category, name, [category])).toThrow(ErrorClass);
   });
 });

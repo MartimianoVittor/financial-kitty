@@ -37,6 +37,17 @@ export function setCategoryActive(category, isActive) {
   });
 }
 
+export function renameCategory(category, name, existingCategories) {
+  validateCategoryCollection(existingCategories);
+  const renamed = {
+    ...category,
+    id: normalizeCategoryId(category?.id),
+    name: normalizeCategoryName(name),
+  };
+  validateUniqueCategoryName(renamed, existingCategories);
+  return Object.freeze(renamed);
+}
+
 export function isCategoryAvailable(id, categories) {
   validateCategoryCollection(categories);
   const categoriesById = new Map(categories.map((category) => [category.id, category]));
@@ -123,13 +134,7 @@ function validateCategoryPlacement({ id, name, parentId, compatibility }, existi
     throw new RangeError('Category ID already exists');
   }
 
-  const nameKey = name.toLowerCase();
-  const hasDuplicateName = existingCategories.some(
-    (category) => category.parentId === parentId && category.name.toLowerCase() === nameKey,
-  );
-  if (hasDuplicateName) {
-    throw new RangeError('Category name already exists under the same parent');
-  }
+  validateUniqueCategoryName({ id, name, parentId }, existingCategories);
 
   if (parentId === null) {
     return;
@@ -146,5 +151,18 @@ function validateCategoryPlacement({ id, name, parentId, compatibility }, existi
 
   if (parent.compatibility !== 'both' && parent.compatibility !== compatibility) {
     throw new RangeError('Category compatibility exceeds parent compatibility');
+  }
+}
+
+function validateUniqueCategoryName({ id, name, parentId }, existingCategories) {
+  const nameKey = name.toLowerCase();
+  const hasDuplicateName = existingCategories.some(
+    (category) =>
+      category.id !== id &&
+      category.parentId === parentId &&
+      category.name.toLowerCase() === nameKey,
+  );
+  if (hasDuplicateName) {
+    throw new RangeError('Category name already exists under the same parent');
   }
 }

@@ -1,6 +1,7 @@
 import {
   createCategory,
   normalizeCategoryId,
+  renameCategory,
   setCategoryActive,
 } from '../../domain/categories/category.js';
 import {
@@ -23,17 +24,13 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
     },
 
     async setActive(id, isActive) {
-      const key = normalizeCategoryId(id);
-      return writeWithCategories(database, CATEGORY_STORE, (store, categories) => {
-        const category = categories.find((candidate) => candidate.id === key);
-        if (!category) {
-          throw new RangeError('Category does not exist');
-        }
+      return updateCategory(database, id, (category) => setCategoryActive(category, isActive));
+    },
 
-        const updatedCategory = setCategoryActive(category, isActive);
-        store.put(updatedCategory);
-        return updatedCategory;
-      });
+    async rename(id, name) {
+      return updateCategory(database, id, (category, categories) =>
+        renameCategory(category, name, categories),
+      );
     },
 
     async list() {
@@ -47,4 +44,18 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
       database.close();
     },
   };
+}
+
+function updateCategory(database, id, update) {
+  const key = normalizeCategoryId(id);
+  return writeWithCategories(database, CATEGORY_STORE, (store, categories) => {
+    const category = categories.find((candidate) => candidate.id === key);
+    if (!category) {
+      throw new RangeError('Category does not exist');
+    }
+
+    const updatedCategory = update(category, categories);
+    store.put(updatedCategory);
+    return updatedCategory;
+  });
 }

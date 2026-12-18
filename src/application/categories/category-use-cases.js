@@ -10,3 +10,7 @@ export async function listCategories(repository) {
 export async function changeCategoryActivation(id, isActive, repository) {
   return repository.setActive(id, isActive);
 }
+
+export async function renameCategory(id, name, repository) {
+  return repository.rename(id, name);
+}

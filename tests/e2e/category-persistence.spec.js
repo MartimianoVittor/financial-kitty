@@ -319,3 +319,58 @@ test('persists activation and preserves descendants after reopening IndexedDB', 
   expect(result.saved).toEqual([result.disabledParent, result.child, result.inactiveChild]);
   expect(result).toMatchObject({ unavailable: true, restored: true, stillUnavailable: true });
 });
+
+test('persists a renamed category and keeps its identity and hierarchy', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const databaseName = 'categories-rename-test';
+    const repository = await openCategoryRepository(databaseName);
+    let parent;
+    let child;
+    let sibling;
+    let renamed;
+    let failures;
+
+    try {
+      parent = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174101',
+        name: 'Moradia',
+        compatibility: 'expense',
+        isActive: false,
+      });
+      child = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174102',
+        name: 'Energia',
+        parentId: parent.id,
+        compatibility: 'expense',
+      });
+      sibling = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174103',
+        name: 'Saúde',
+        compatibility: 'expense',
+      });
+      renamed = await repository.rename(parent.id.toUpperCase(), '  Minha   casa  ');
+      const invalidRenames = await Promise.allSettled([
+        repository.rename(parent.id, '  SAU\u0301DE  '),
+        repository.rename('123e4567-e89b-42d3-a456-426614174104', 'Novo nome'),
+      ]);
+      failures = invalidRenames.map((outcome) =>
+        outcome.status === 'rejected' ? outcome.reason.name : outcome.status,
+      );
+    } finally {
+      repository.close();
+    }
+
+    const reopened = await openCategoryRepository(databaseName);
+    try {
+      return { parent, child, sibling, renamed, failures, categories: await reopened.list() };
+    } finally {
+      reopened.close();
+    }
+  });
+
+  expect(result.renamed).toEqual({ ...result.parent, name: 'Minha casa' });
+  expect(result.failures).toEqual(['RangeError', 'RangeError']);
+  expect(result.categories).toEqual([result.renamed, result.child, result.sibling]);
+});

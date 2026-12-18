@@ -2,6 +2,7 @@ import {
   changeCategoryActivation,
   listCategories,
   registerCategory,
+  renameCategory,
 } from './application/categories/category-use-cases.js';
 import {
   listTransactions,
@@ -52,5 +53,6 @@ renderCategories(root.querySelector('#categories'), {
   listCategories: async () => listCategories(await getCategoryRepository()),
   changeCategoryActivation: async (id, isActive) =>
     changeCategoryActivation(id, isActive, await getCategoryRepository()),
+  renameCategory: async (id, name) => renameCategory(id, name, await getCategoryRepository()),
   onCategoriesLoaded: updateTransactionCategories,
 });

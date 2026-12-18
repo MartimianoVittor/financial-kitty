@@ -6,3 +6,7 @@ export async function registerCategory(input, repository) {
 export async function listCategories(repository) {
   return repository.list();
 }
+
+export async function changeCategoryActivation(id, isActive, repository) {
+  return repository.setActive(id, isActive);
+}

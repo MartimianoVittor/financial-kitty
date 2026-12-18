@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 
 import {
+  changeCategoryActivation,
   listCategories,
   registerCategory,
 } from '../../../../src/application/categories/category-use-cases.js';
@@ -10,6 +11,35 @@ const input = Object.freeze({
   name: '  Moradia  ',
   compatibility: 'expense',
   isActive: false,
+});
+
+describe('changeCategoryActivation', () => {
+  test('returns the category confirmed by the storage transaction', async () => {
+    let confirmChange;
+    const changeDone = new Promise((resolve) => {
+      confirmChange = resolve;
+    });
+    const repository = { setActive: vi.fn().mockReturnValue(changeDone) };
+    const updated = Object.freeze({ ...input, isActive: true });
+    let returned = false;
+    const change = changeCategoryActivation(input.id, true, repository).then((category) => {
+      returned = true;
+      return category;
+    });
+
+    await Promise.resolve();
+    expect(repository.setActive).toHaveBeenCalledExactlyOnceWith(input.id, true);
+    expect(returned).toBe(false);
+    confirmChange(updated);
+    await expect(change).resolves.toBe(updated);
+  });
+
+  test('propagates an activation write failure', async () => {
+    const failure = new Error('Activation write failed');
+    const repository = { setActive: vi.fn().mockRejectedValue(failure) };
+
+    await expect(changeCategoryActivation(input.id, false, repository)).rejects.toBe(failure);
+  });
 });
 
 describe('registerCategory', () => {

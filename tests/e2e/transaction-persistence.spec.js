@@ -188,29 +188,29 @@ test('validates the current category hierarchy during transaction insertion', as
         ),
       ]);
 
-      const otherConnection = await new Promise((resolve, reject) => {
-        const request = globalThis.indexedDB.open(databaseName);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
+      const otherConnection = await openCategoryRepository(databaseName);
+      let unavailable;
       try {
-        await new Promise((resolve, reject) => {
-          const update = otherConnection.transaction('categories', 'readwrite');
-          update.oncomplete = resolve;
-          update.onabort = () => reject(update.error);
-          update.objectStore('categories').put({ ...parent, isActive: false });
-        });
+        const deactivation = otherConnection.setActive(parent.id, false);
+        const [savedParent, outcome] = await Promise.all([
+          deactivation,
+          Promise.allSettled([registerTransaction(input, transactionRepository)]),
+        ]);
+        unavailable = { savedParent, outcome };
       } finally {
         otherConnection.close();
       }
 
-      const unavailable = await Promise.allSettled([
-        registerTransaction(input, transactionRepository),
-      ]);
-      const failures = [...invalidCategories, ...unavailable].map((outcome) =>
+      const failures = [...invalidCategories, ...unavailable.outcome].map((outcome) =>
         outcome.status === 'rejected' ? outcome.reason.name : outcome.status,
       );
-      return { saved, categoryId: child.id, failures, stored: await transactionRepository.list() };
+      return {
+        saved,
+        categoryId: child.id,
+        failures,
+        parentActive: unavailable.savedParent.isActive,
+        stored: await transactionRepository.list(),
+      };
     } finally {
       transactionRepository.close();
       categoryRepository.close();
@@ -218,6 +218,7 @@ test('validates the current category hierarchy during transaction insertion', as
   });
 
   expect(result.failures).toEqual(['RangeError', 'RangeError', 'RangeError']);
+  expect(result.parentActive).toBe(false);
   expect(result.saved.categoryId).toBe(result.categoryId);
   expect(result.stored).toEqual([result.saved]);
 });

@@ -1,3 +1,5 @@
+import { isCategoryAvailable } from '../domain/categories/category.js';
+
 const COMPATIBILITY_LABELS = {
   income: 'Receitas',
   expense: 'Despesas',
@@ -24,7 +26,7 @@ const nameCollator = new Intl.Collator('pt-BR');
 
 export function renderCategories(
   section,
-  { registerCategory, listCategories, onCategoriesLoaded },
+  { registerCategory, listCategories, changeCategoryActivation, onCategoriesLoaded },
 ) {
   const form = section.querySelector('#category-form');
   const fields = section.querySelector('#category-fields');
@@ -32,7 +34,15 @@ export function renderCategories(
   const saveStatus = section.querySelector('#category-save-status');
   const list = section.querySelector('#category-list');
   const listStatus = section.querySelector('#category-list-status');
+  const actionStatus = section.querySelector('#category-action-status');
   const retry = section.querySelector('#category-retry');
+
+  function setBusy(busy) {
+    fields.disabled = busy;
+    for (const button of list.querySelectorAll('button[data-category-id]')) {
+      button.disabled = busy;
+    }
+  }
 
   async function refreshCategories() {
     retry.hidden = true;
@@ -50,9 +60,9 @@ export function renderCategories(
   }
 
   async function loadCategories() {
-    fields.disabled = true;
+    setBusy(true);
     await refreshCategories();
-    fields.disabled = false;
+    setBusy(false);
   }
 
   retry.addEventListener('click', () => {
@@ -68,7 +78,7 @@ export function renderCategories(
     }
 
     const data = new FormData(form);
-    fields.disabled = true;
+    setBusy(true);
     saveStatus.classList.remove('feedback-error');
     saveStatus.textContent = 'Salvando categoria…';
 
@@ -87,7 +97,35 @@ export function renderCategories(
         SAVE_ERROR_MESSAGES.get(error?.message) ??
         'Não foi possível salvar a categoria. Tente novamente.';
     } finally {
-      fields.disabled = false;
+      setBusy(false);
+    }
+  });
+
+  list.addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-category-id]');
+    if (!button || fields.disabled) {
+      return;
+    }
+
+    const { categoryId, nextActive } = button.dataset;
+    setBusy(true);
+    actionStatus.classList.remove('feedback-error');
+    actionStatus.textContent = 'Atualizando categoria…';
+
+    try {
+      const category = await changeCategoryActivation(categoryId, nextActive === 'true');
+      actionStatus.textContent = category.isActive ? 'Categoria ativada.' : 'Categoria desativada.';
+      await refreshCategories();
+    } catch {
+      actionStatus.classList.add('feedback-error');
+      actionStatus.textContent = 'Não foi possível atualizar a categoria. Tente novamente.';
+    } finally {
+      setBusy(false);
+      if (document.activeElement === document.body || document.activeElement === button) {
+        list
+          .querySelector(`button[data-category-id="${categoryId}"]`)
+          ?.focus({ preventScroll: true });
+      }
     }
   });
 
@@ -121,7 +159,7 @@ function updateCategoryViews(categories, list, parentSelect) {
   while (pending.length > 0) {
     const { category, destination, parentPath, depth } = pending.pop();
     const path = parentPath ? `${parentPath} / ${category.name}` : category.name;
-    const item = renderCategory(category, depth);
+    const item = renderCategory(category, path, depth, categories);
     destination.append(item);
     options.append(new Option(path, category.id));
     hierarchy.push({ category, path });
@@ -144,19 +182,38 @@ function updateCategoryViews(categories, list, parentSelect) {
   return hierarchy;
 }
 
-function renderCategory(category, depth) {
+function renderCategory(category, path, depth, categories) {
   const item = document.createElement('li');
   const entry = document.createElement('div');
+  const content = document.createElement('div');
   const name = document.createElement('strong');
   const details = document.createElement('p');
+  const toggle = document.createElement('button');
   const compatibility = COMPATIBILITY_LABELS[category.compatibility];
+  const isInactive = category.isActive === false;
+  const action = isInactive ? 'Ativar' : 'Desativar';
 
   entry.className = 'category-entry';
   entry.style.setProperty('--category-depth', depth);
   name.textContent = category.name;
-  details.textContent =
-    category.isActive === false ? `${compatibility} · Desativada` : compatibility;
-  entry.append(name, details);
+  const facts = [compatibility];
+  if (isInactive) {
+    facts.push('Desativada');
+  } else if (!isCategoryAvailable(category.id, categories)) {
+    facts.push('Indisponível pela categoria superior');
+  }
+  details.textContent = facts.join(' · ');
+
+  toggle.type = 'button';
+  toggle.className = 'secondary-button category-activation';
+  toggle.textContent = action;
+  toggle.setAttribute('aria-label', `${action} ${path}`);
+  toggle.dataset.categoryId = category.id;
+  toggle.dataset.nextActive = String(isInactive);
+  toggle.disabled = true;
+
+  content.append(name, details);
+  entry.append(content, toggle);
   item.append(entry);
   return item;
 }

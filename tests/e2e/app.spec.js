@@ -225,3 +225,84 @@ test('classifies transactions with an optional category compatible with their ty
   await page.reload();
   await expect(entry).toContainText('Moradia');
 });
+
+test('updates the transaction picker and preserves history when a category is deactivated', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    try {
+      const parent = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174095',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174096',
+        name: 'Energia',
+        parentId: parent.id,
+        compatibility: 'expense',
+      });
+      await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174097',
+        name: 'Aluguel',
+        parentId: parent.id,
+        compatibility: 'expense',
+      });
+    } finally {
+      repository.close();
+    }
+  });
+  await page.reload();
+
+  const categorySelect = page.getByLabel('Categoria principal', { exact: true });
+  const option = (name) => categorySelect.locator('option').filter({ hasText: name });
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const categoryButton = (name) => categories.getByRole('button', { name, exact: true });
+  const description = page.getByLabel('Descrição', { exact: true });
+  const amount = page.getByLabel('Valor (R$)');
+  const competence = page.getByLabel('Competência');
+
+  await expect(option('Moradia / Energia')).toHaveCount(1);
+  await categorySelect.selectOption({ label: 'Moradia / Energia' });
+  await description.fill('Conta de luz anterior');
+  await amount.fill('150,00');
+  await competence.fill('2026-12-17');
+  await page.getByRole('button', { name: 'Salvar lançamento' }).click();
+
+  const savedEntry = page
+    .getByRole('list', { name: 'Lançamentos cadastrados' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Conta de luz anterior' });
+  await expect(savedEntry).toContainText('Moradia / Energia');
+  await categoryButton('Desativar Moradia / Aluguel').click();
+  await expect(option('Moradia / Aluguel')).toHaveCount(0);
+
+  await categorySelect.selectOption({ label: 'Moradia / Energia' });
+  await description.fill('Rascunho em andamento');
+  await amount.fill('19,90');
+  await competence.fill('2026-12-18');
+  await categoryButton('Desativar Moradia').click();
+  await expect(categorySelect).toHaveValue('');
+  await expect(option('Moradia / Energia')).toHaveCount(0);
+  await expect(page.getByText('A categoria selecionada ficou indisponível.')).toBeVisible();
+  await expect(description).toHaveValue('Rascunho em andamento');
+  await expect(amount).toHaveValue('19,90');
+  await expect(competence).toHaveValue('2026-12-18');
+  await expect(
+    categories.getByText('Despesas · Indisponível pela categoria superior'),
+  ).toBeVisible();
+  await expect(savedEntry).toContainText('Moradia / Energia');
+
+  await page.reload();
+  await expect(categoryButton('Ativar Moradia')).toBeEnabled();
+  await expect(option('Moradia / Energia')).toHaveCount(0);
+  await categoryButton('Ativar Moradia').click();
+  await expect(option('Moradia / Energia')).toHaveCount(1);
+  await expect(option('Moradia / Aluguel')).toHaveCount(0);
+  await expect(categoryButton('Ativar Moradia / Aluguel')).toBeEnabled();
+  await expect(savedEntry).toContainText('Moradia / Energia');
+});

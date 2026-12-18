@@ -1,4 +1,8 @@
-import { listCategories, registerCategory } from './application/categories/category-use-cases.js';
+import {
+  changeCategoryActivation,
+  listCategories,
+  registerCategory,
+} from './application/categories/category-use-cases.js';
 import {
   listTransactions,
   registerTransaction,
@@ -46,5 +50,7 @@ const updateTransactionCategories = renderApp(root, {
 renderCategories(root.querySelector('#categories'), {
   registerCategory: async (input) => registerCategory(input, await getCategoryRepository()),
   listCategories: async () => listCategories(await getCategoryRepository()),
+  changeCategoryActivation: async (id, isActive) =>
+    changeCategoryActivation(id, isActive, await getCategoryRepository()),
   onCategoriesLoaded: updateTransactionCategories,
 });

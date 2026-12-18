@@ -12,6 +12,7 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   const fields = root.querySelector('#transaction-fields');
   const type = root.querySelector('#transaction-type');
   const categorySelect = root.querySelector('#transaction-category');
+  const categoryStatus = root.querySelector('#transaction-category-status');
   const description = root.querySelector('#transaction-description');
   const suggestions = root.querySelector('#description-suggestions');
   const amount = root.querySelector('#transaction-amount');
@@ -55,12 +56,15 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
     categorySelect.value = selectedCategory;
     if (categorySelect.selectedIndex === -1) {
       categorySelect.value = '';
+      return true;
     }
+    return false;
   }
 
   function refreshTypeFields() {
     showSuggestions();
     showCategoryOptions();
+    categoryStatus.textContent = '';
   }
 
   function showTransactions() {
@@ -92,6 +96,9 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   }
 
   type.addEventListener('change', refreshTypeFields);
+  categorySelect.addEventListener('change', () => {
+    categoryStatus.textContent = '';
+  });
   retryList.addEventListener('click', () => {
     if (!fields.disabled) {
       void loadTransactions();
@@ -176,7 +183,9 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   return (hierarchy) => {
     categoryHierarchy = hierarchy;
     categoryPaths = new Map(hierarchy.map(({ category, path }) => [category.id, path]));
-    showCategoryOptions();
+    if (showCategoryOptions()) {
+      categoryStatus.textContent = 'A categoria selecionada ficou indisponível.';
+    }
     showTransactions();
   };
 }

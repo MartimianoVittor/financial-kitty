@@ -243,3 +243,79 @@ test('resumes a pending upgrade after the legacy connection closes', async ({ pa
 
   expect(result).toEqual({ version: 2, wasPending: true, categories: [] });
 });
+
+test('persists activation and preserves descendants after reopening IndexedDB', async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { isCategoryAvailable } = await import('/src/domain/categories/category.js');
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const databaseName = 'categories-activation-test';
+    const repository = await openCategoryRepository(databaseName);
+    let parent;
+    let child;
+    let inactiveChild;
+    let disabledParent;
+    let failures;
+
+    try {
+      parent = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174091',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      child = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174092',
+        name: 'Energia',
+        parentId: parent.id,
+        compatibility: 'expense',
+      });
+      inactiveChild = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174093',
+        name: 'Aluguel',
+        parentId: parent.id,
+        compatibility: 'expense',
+        isActive: false,
+      });
+      const invalidChanges = await Promise.allSettled([
+        repository.setActive('123e4567-e89b-42d3-a456-426614174094', true),
+        repository.setActive(parent.id, 'false'),
+      ]);
+      failures = invalidChanges.map((outcome) =>
+        outcome.status === 'rejected' ? outcome.reason.name : outcome.status,
+      );
+      disabledParent = await repository.setActive(parent.id.toUpperCase(), false);
+    } finally {
+      repository.close();
+    }
+
+    const reopened = await openCategoryRepository(databaseName);
+    try {
+      const saved = await reopened.list();
+      const unavailable = !isCategoryAvailable(child.id, saved);
+      const enabledParent = await reopened.setActive(parent.id, true);
+      const reactivated = await reopened.list();
+      return {
+        saved,
+        parent,
+        child,
+        inactiveChild,
+        disabledParent,
+        enabledParent,
+        failures,
+        unavailable,
+        restored: isCategoryAvailable(child.id, reactivated),
+        stillUnavailable: !isCategoryAvailable(inactiveChild.id, reactivated),
+      };
+    } finally {
+      reopened.close();
+    }
+  });
+
+  expect(result.failures).toEqual(['RangeError', 'TypeError']);
+  expect(result.disabledParent).toEqual({ ...result.parent, isActive: false });
+  expect(result.enabledParent).toEqual(result.parent);
+  expect(result.saved).toEqual([result.disabledParent, result.child, result.inactiveChild]);
+  expect(result).toMatchObject({ unavailable: true, restored: true, stillUnavailable: true });
+});

@@ -211,6 +211,11 @@ button:disabled {
   margin-top: 0.75rem;
 }
 
+.category-selection-status {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
 .transaction-list,
 .category-list,
 .category-children {
@@ -220,10 +225,19 @@ button:disabled {
 }
 
 .category-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
   padding-block: 0.65rem;
   padding-inline-start: min(calc(var(--category-depth) * 0.9rem), 3rem);
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+
+.category-activation {
+  margin: 0;
 }
 
 .category-entry p {

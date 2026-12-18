@@ -1,28 +1,47 @@
+import { validateCategoryAssignment } from '../../domain/categories/category.js';
 import {
   createTransaction,
   normalizeTransactionId,
 } from '../../domain/transactions/transaction.js';
+import {
+  DATABASE_NAME,
+  TRANSACTION_STORE,
+  openDatabase,
+  runStoreRequest,
+  writeWithCategories,
+} from './indexeddb-database.js';
 
-const DATABASE_VERSION = 1;
-const TRANSACTION_STORE = 'transactions';
-
-export async function openTransactionRepository(databaseName = 'financial-kitty') {
+export async function openTransactionRepository(databaseName = DATABASE_NAME) {
   const database = await openDatabase(databaseName);
 
   return {
     async insert(transaction) {
       const record = restoreTransaction(transaction);
-      await runRequest(database, 'readwrite', (store) => store.add(record));
+      if (record.categoryId === undefined) {
+        await runStoreRequest(database, TRANSACTION_STORE, 'readwrite', (store) =>
+          store.add(record),
+        );
+        return;
+      }
+
+      await writeWithCategories(database, TRANSACTION_STORE, (store, categories) => {
+        validateCategoryAssignment(record.categoryId, record.type, categories);
+        store.add(record);
+      });
     },
 
     async findById(id) {
       const key = normalizeTransactionId(id);
-      const record = await runRequest(database, 'readonly', (store) => store.get(key));
+      const record = await runStoreRequest(database, TRANSACTION_STORE, 'readonly', (store) =>
+        store.get(key),
+      );
       return record === undefined ? null : restoreTransaction(record);
     },
 
     async list() {
-      const records = await runRequest(database, 'readonly', (store) => store.getAll());
+      const records = await runStoreRequest(database, TRANSACTION_STORE, 'readonly', (store) =>
+        store.getAll(),
+      );
       return records.map(restoreTransaction);
     },
 
@@ -30,35 +49,6 @@ export async function openTransactionRepository(databaseName = 'financial-kitty'
       database.close();
     },
   };
-}
-
-function openDatabase(databaseName) {
-  return new Promise((resolve, reject) => {
-    const request = globalThis.indexedDB.open(databaseName, DATABASE_VERSION);
-
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(TRANSACTION_STORE, { keyPath: 'id' });
-    };
-
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const database = request.result;
-      database.onversionchange = () => database.close();
-      resolve(database);
-    };
-  });
-}
-
-function runRequest(database, mode, issueRequest) {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(TRANSACTION_STORE, mode);
-    const request = issueRequest(transaction.objectStore(TRANSACTION_STORE));
-
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('IndexedDB transaction was aborted'));
-    };
-  });
 }
 
 function restoreTransaction({ id, originalAmount, ...details }) {

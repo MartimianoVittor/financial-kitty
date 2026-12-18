@@ -1,10 +1,13 @@
+import { listCategories, registerCategory } from './application/categories/category-use-cases.js';
 import {
   listTransactions,
   registerTransaction,
 } from './application/transactions/transaction-use-cases.js';
 import { parseMoney } from './domain/money/money.js';
+import { openCategoryRepository } from './infrastructure/persistence/indexeddb-category-repository.js';
 import { openTransactionRepository } from './infrastructure/persistence/indexeddb-transaction-repository.js';
 import { renderApp } from './presentation/app.js';
+import { renderCategories } from './presentation/categories.js';
 
 const root = document.querySelector('#app');
 
@@ -12,19 +15,36 @@ if (!root) {
   throw new Error('Application root element not found.');
 }
 
-let repositoryPromise;
+let transactionRepositoryPromise;
+let categoryRepositoryPromise;
 
-function getRepository() {
-  repositoryPromise ??= openTransactionRepository().catch((error) => {
-    repositoryPromise = undefined;
+function getTransactionRepository() {
+  transactionRepositoryPromise ??= openTransactionRepository().catch((error) => {
+    transactionRepositoryPromise = undefined;
     throw error;
   });
 
-  return repositoryPromise;
+  return transactionRepositoryPromise;
 }
 
-renderApp(root, {
+function getCategoryRepository() {
+  categoryRepositoryPromise ??= openCategoryRepository().catch((error) => {
+    categoryRepositoryPromise = undefined;
+    throw error;
+  });
+
+  return categoryRepositoryPromise;
+}
+
+const updateTransactionCategories = renderApp(root, {
   parseAmount: (decimalText) => parseMoney(decimalText, 'BRL').amountMinor,
-  registerTransaction: async (input) => registerTransaction(input, await getRepository()),
-  listTransactions: async () => listTransactions(await getRepository()),
+  registerTransaction: async (input) =>
+    registerTransaction(input, await getTransactionRepository()),
+  listTransactions: async () => listTransactions(await getTransactionRepository()),
+});
+
+renderCategories(root.querySelector('#categories'), {
+  registerCategory: async (input) => registerCategory(input, await getCategoryRepository()),
+  listCategories: async () => listCategories(await getCategoryRepository()),
+  onCategoriesLoaded: updateTransactionCategories,
 });

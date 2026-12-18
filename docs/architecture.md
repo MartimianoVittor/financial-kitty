@@ -6,7 +6,7 @@ O Financial Kitty é projetado como uma aplicação web modular de gestão finan
 
 ## Estado atual
 
-A implementação atual permite cadastrar e listar receitas e despesas em BRL com armazenamento local no IndexedDB. O domínio cobre operações monetárias, datas, períodos, referência por fuso e situação de prazo. A arquitetura planejada inclui autenticação, sincronização e instalação como PWA.
+A implementação atual permite cadastrar e listar receitas, despesas e categorias hierárquicas no IndexedDB. Cada lançamento pode ter uma categoria principal. O domínio cobre operações monetárias em BRL, datas, períodos, situações de prazo e regras de categorias. A arquitetura planejada inclui autenticação, sincronização e instalação como PWA.
 
 Tecnologias em uso: HTML, CSS, JavaScript com ES Modules, Vite, Node.js e npm para desenvolvimento. As ferramentas de qualidade estão descritas em [Testes](testing.md).
 
@@ -15,10 +15,14 @@ Tecnologias em uso: HTML, CSS, JavaScript com ES Modules, Vite, Node.js e npm pa
 ```text
 src/
 ├── application/
+│   ├── categories/
+│   │   └── category-use-cases.js
 │   └── transactions/
 │       ├── create-local-transaction.js
 │       └── transaction-use-cases.js
 ├── domain/
+│   ├── categories/
+│   │   └── category.js
 │   ├── dates/
 │   │   ├── calendar-date.js
 │   │   └── reference-date.js
@@ -30,17 +34,22 @@ src/
 │       └── transaction.js
 ├── infrastructure/
 │   └── persistence/
+│       ├── indexeddb-category-repository.js
+│       ├── indexeddb-database.js
 │       └── indexeddb-transaction-repository.js
 ├── main.js
 └── presentation/
     ├── app.js
+    ├── categories.js
     └── styles/
         └── main.css
 ```
 
-O documento `index.html` define o formulário e a lista, carrega a folha de estilos e inicializa `src/main.js`. O ponto de entrada conecta `renderApp` aos casos de uso, ao parser monetário e ao repositório. A apresentação atualiza o DOM conforme o usuário interage e as operações terminam.
+O documento `index.html` define os formulários e as listas, carrega a folha de estilos e inicializa `src/main.js`. O ponto de entrada conecta a apresentação aos casos de uso, ao parser monetário e aos repositórios. O formulário de lançamento usa a hierarquia de categorias para mostrar as opções compatíveis e disponíveis.
 
 O caso de uso de cadastro cria uma transação local e aguarda a gravação no IndexedDB. O de listagem lê o repositório e ordena as transações por competência decrescente, preservando a ordem retornada em caso de empate.
+
+O cadastro de categoria gera um UUID v4 local e aguarda a gravação. A apresentação ordena pelo nome as categorias que têm a mesma superior. O domínio valida unicidade no nível da categoria, compatibilidade com a superior e disponibilidade herdada.
 
 `src/domain/money/money.js` concentra as operações monetárias e funciona independentemente da apresentação e do armazenamento. [Domínio monetário](domain.md)
 
@@ -86,6 +95,8 @@ HTML, CSS, JavaScript e IndexedDB dão suporte ao fluxo atual. As demais escolha
 ## Dados e integridade
 
 A interface confirma o cadastro após a conclusão da gravação local. O repositório rejeita IDs duplicados e preserva o registro existente. A sincronização planejada exigirá autenticação, isolamento por usuário, controle de concorrência e tratamento de conflitos.
+
+A versão 2 da base local acrescenta o armazenamento `categories` e preserva o armazenamento `transactions` da versão 1. Lançamentos classificados guardam o `categoryId`. A confirmação do vínculo consulta as categorias e grava o lançamento na mesma transação IndexedDB. Os vínculos históricos permanecem registrados quando uma categoria se torna indisponível para novos lançamentos.
 
 O módulo monetário representa valores em centavos inteiros seguros e centraliza o arredondamento. O domínio representa datas financeiras no formato `YYYY-MM-DD` e recebe instantes explicitamente para calcular datas de referência.
 

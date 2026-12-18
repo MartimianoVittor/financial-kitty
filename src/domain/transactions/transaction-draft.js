@@ -1,3 +1,4 @@
+import { normalizeCategoryId } from '../categories/category.js';
 import { parseCalendarDate } from '../dates/calendar-date.js';
 import { createMoney } from '../money/money.js';
 
@@ -9,6 +10,7 @@ export function createTransactionDraft({
   competenceDate,
   dueDate,
   dueTimeZone,
+  categoryId,
 }) {
   if (typeof type !== 'string') {
     throw new TypeError('Transaction type must be a string');
@@ -39,14 +41,19 @@ export function createTransactionDraft({
     dueDate === undefined || dueDate === null ? null : parseCalendarDate(dueDate);
   const validatedDueTimeZone = normalizeDueTimeZone(dueTimeZone, validatedDueDate);
 
-  return Object.freeze({
+  const draft = {
     type,
     description: trimmedDescription,
     originalAmount,
     competenceDate: validatedCompetenceDate,
     dueDate: validatedDueDate,
     dueTimeZone: validatedDueTimeZone,
-  });
+  };
+  if (categoryId !== undefined && categoryId !== null) {
+    draft.categoryId = normalizeCategoryId(categoryId);
+  }
+
+  return Object.freeze(draft);
 }
 
 function normalizeDueTimeZone(dueTimeZone, dueDate) {

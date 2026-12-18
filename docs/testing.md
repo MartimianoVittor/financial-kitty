@@ -21,10 +21,14 @@ As verificações automatizadas ajudam a detectar regressões, proteger as regra
 tests/
 ├── unit/
 │   ├── application/
+│   │   ├── categories/
+│   │   │   └── category-use-cases.test.js
 │   │   └── transactions/
 │   │       ├── create-local-transaction.test.js
 │   │       └── transaction-use-cases.test.js
 │   ├── domain/
+│   │   ├── categories/
+│   │   │   └── category.test.js
 │   │   ├── dates/
 │   │   │   ├── calendar-date.test.js
 │   │   │   └── reference-date.test.js
@@ -37,6 +41,7 @@ tests/
 │   └── environment.test.js
 └── e2e/
     ├── app.spec.js
+    ├── category-persistence.spec.js
     └── transaction-persistence.spec.js
 ```
 
@@ -82,7 +87,9 @@ npx playwright install --with-deps chromium firefox webkit
 - Vitest cobre criação, comparação, soma, subtração, parsing e arredondamento monetário, incluindo erros, limites e imutabilidade. O teste aritmético de diagnóstico do ambiente continua presente. [Domínio monetário](domain.md)
 - A suíte do domínio também cobre datas de calendário, ordenação, limites de períodos, data de referência por fuso e situação de prazo. Os testes de fuso usam instantes fixos para verificar a virada do dia entre localidades. [Datas, períodos e prazos](dates.md)
 - Vitest também cobre a validação de transações, a criação de IDs locais e os casos de uso de cadastro e ordenação.
+- Os testes de categorias verificam unicidade de nomes, hierarquia, compatibilidade, disponibilidade herdada e os casos de uso de cadastro e listagem.
 - Playwright cobre carregamento da página, cadastro com descrição sugerida ou digitada, rejeição de valores com precisão excessiva e persistência após recarregar. Os testes de repositório verificam reabertura do IndexedDB, IDs duplicados e inserções concorrentes de um mesmo ID.
+- Playwright também verifica a migração da base da versão 1 para a 2, a concorrência no cadastro de nomes equivalentes, o cadastro de categorias na interface e a classificação opcional de lançamentos. O repositório de lançamentos exercita a rejeição de vínculos inválidos e a preservação de uma classificação existente após a desativação da superior.
 
 | Projeto Playwright | Perfil            |
 | ------------------ | ----------------- |

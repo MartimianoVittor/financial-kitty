@@ -14,3 +14,7 @@ export async function changeCategoryActivation(id, isActive, repository) {
 export async function renameCategory(id, name, repository) {
   return repository.rename(id, name);
 }
+
+export async function moveCategory(id, parentId, repository) {
+  return repository.move(id, parentId);
+}

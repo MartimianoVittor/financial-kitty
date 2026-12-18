@@ -48,12 +48,40 @@ export function renameCategory(category, name, existingCategories) {
   return Object.freeze(renamed);
 }
 
+export function moveCategory(category, parentId, existingCategories) {
+  validateCategoryCollection(existingCategories);
+  const moved = {
+    ...category,
+    id: normalizeCategoryId(category?.id),
+    parentId: parentId === null ? null : normalizeCategoryId(parentId),
+  };
+  validateUniqueCategoryName(moved, existingCategories);
+  validateCategoryParent(moved, existingCategories);
+
+  if (moved.parentId !== null) {
+    for (const ancestor of categoryAndAncestors(moved.parentId, existingCategories)) {
+      if (ancestor.id === moved.id) {
+        throw new RangeError('Category cannot be moved below a descendant');
+      }
+    }
+  }
+  return Object.freeze(moved);
+}
+
 export function isCategoryAvailable(id, categories) {
+  let available = true;
+  for (const { isActive = true } of categoryAndAncestors(id, categories)) {
+    const ownActivation = validateCategoryActivation(isActive);
+    available = available && ownActivation;
+  }
+  return available;
+}
+
+function* categoryAndAncestors(id, categories) {
   validateCategoryCollection(categories);
   const categoriesById = new Map(categories.map((category) => [category.id, category]));
   const visited = new Set();
   let categoryId = normalizeCategoryId(id);
-  let available = true;
 
   while (categoryId !== null) {
     const category = categoriesById.get(categoryId);
@@ -65,14 +93,10 @@ export function isCategoryAvailable(id, categories) {
       throw new RangeError('Category hierarchy contains a cycle');
     }
 
-    const { isActive = true, parentId } = category;
-    const ownActivation = validateCategoryActivation(isActive);
     visited.add(categoryId);
-    available = available && ownActivation;
-    categoryId = parentId;
+    yield category;
+    categoryId = category.parentId;
   }
-
-  return available;
 }
 
 export function canAssignCategory(category, transactionType, categories) {
@@ -135,7 +159,10 @@ function validateCategoryPlacement({ id, name, parentId, compatibility }, existi
   }
 
   validateUniqueCategoryName({ id, name, parentId }, existingCategories);
+  validateCategoryParent({ id, parentId, compatibility }, existingCategories);
+}
 
+function validateCategoryParent({ id, parentId, compatibility }, existingCategories) {
   if (parentId === null) {
     return;
   }

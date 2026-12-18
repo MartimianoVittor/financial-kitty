@@ -398,3 +398,112 @@ test('renames a category and updates the paths of existing transactions', async 
     categories.getByRole('button', { name: 'Renomear Casa', exact: true }),
   ).toBeVisible();
 });
+
+test('moves a category between parents and the root while preserving transaction history', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const { registerTransaction } =
+      await import('/src/application/transactions/transaction-use-cases.js');
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const categories = await openCategoryRepository();
+    const transactions = await openTransactionRepository();
+    try {
+      const root = await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174141',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      const child = await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174142',
+        name: 'Energia',
+        parentId: root.id,
+        compatibility: 'expense',
+      });
+      const leaf = await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174143',
+        name: 'Iluminação',
+        parentId: child.id,
+        compatibility: 'expense',
+      });
+      await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174144',
+        name: 'Serviços antigos',
+        compatibility: 'expense',
+        isActive: false,
+      });
+      await categories.insert({
+        id: '123e4567-e89b-42d3-a456-426614174145',
+        name: 'Rendimentos',
+        compatibility: 'income',
+      });
+      await registerTransaction(
+        {
+          type: 'expense',
+          description: 'Lançamento da iluminação',
+          amountMinor: 15000,
+          currency: 'BRL',
+          competenceDate: '2026-12-17',
+          categoryId: leaf.id,
+        },
+        transactions,
+      );
+    } finally {
+      transactions.close();
+      categories.close();
+    }
+  });
+  await page.reload();
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Mover categoria', exact: true });
+  const destination = dialog.getByLabel('Mover para', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Mover categoria', exact: true });
+  const categorySelect = page.getByLabel('Categoria principal', { exact: true });
+  const saved = page
+    .getByRole('list', { name: 'Lançamentos cadastrados' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Lançamento da iluminação' });
+
+  await categorySelect.selectOption({ label: 'Moradia / Energia / Iluminação' });
+  await expect(saved).toContainText('Moradia / Energia / Iluminação');
+  await categories.getByRole('button', { name: 'Mover Moradia / Energia', exact: true }).click();
+  await expect(destination.locator('option:checked')).toHaveText('Moradia');
+  await expect(destination.locator('option').filter({ hasText: 'Iluminação' })).toHaveCount(0);
+
+  await destination.selectOption({ label: 'Rendimentos' });
+  await save.click();
+  await expect(
+    dialog.getByText('A categoria superior precisa aceitar os tipos da categoria movida.'),
+  ).toBeVisible();
+  await expect(saved).toContainText('Moradia / Energia / Iluminação');
+
+  await destination.selectOption({ label: 'Serviços antigos' });
+  await expect(
+    dialog.getByText('A categoria ficará indisponível para novos lançamentos.'),
+  ).toBeVisible();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(categorySelect).toHaveValue('');
+  await expect(categorySelect.locator('option').filter({ hasText: 'Iluminação' })).toHaveCount(0);
+  await expect(saved).toContainText('Serviços antigos / Energia / Iluminação');
+  await expect(saved).toContainText('150,00');
+
+  await page.reload();
+  await expect(saved).toContainText('Serviços antigos / Energia / Iluminação');
+  await categories
+    .getByRole('button', { name: 'Mover Serviços antigos / Energia', exact: true })
+    .click();
+  await destination.selectOption('');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    categorySelect.locator('option').filter({ hasText: 'Energia / Iluminação' }),
+  ).toHaveCount(1);
+  await expect(saved).toContainText('Energia / Iluminação');
+  await expect(saved).not.toContainText('Serviços antigos');
+});

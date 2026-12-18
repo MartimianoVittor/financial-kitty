@@ -263,6 +263,10 @@ button:disabled {
   font-size: 1.15rem;
 }
 
+.category-dialog [hidden] {
+  display: none;
+}
+
 .category-entry p {
   margin: 0.2rem 0 0;
   color: var(--muted);

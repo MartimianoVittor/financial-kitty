@@ -22,6 +22,16 @@ const SAVE_ERROR_MESSAGES = new Map([
   ],
 ]);
 
+const MOVE_ERROR_MESSAGES = new Map([
+  ['Category cannot be its own parent', 'Escolha outra categoria superior.'],
+  ['Category cannot be moved below a descendant', 'Escolha uma superior fora deste ramo.'],
+  [
+    'Category compatibility exceeds parent compatibility',
+    'A categoria superior precisa aceitar os tipos da categoria movida.',
+  ],
+  ['Parent category does not exist', 'Escolha uma categoria superior cadastrada.'],
+]);
+
 const nameCollator = new Intl.Collator('pt-BR');
 
 export function renderCategories(
@@ -31,6 +41,7 @@ export function renderCategories(
     listCategories,
     changeCategoryActivation,
     renameCategory,
+    moveCategory,
     onCategoriesLoaded,
   },
 ) {
@@ -42,13 +53,21 @@ export function renderCategories(
   const listStatus = section.querySelector('#category-list-status');
   const actionStatus = section.querySelector('#category-action-status');
   const retry = section.querySelector('#category-retry');
-  const renameDialog = section.querySelector('#category-rename-dialog');
-  const renameForm = section.querySelector('#category-rename-form');
-  const renameFields = section.querySelector('#category-rename-fields');
-  const renameName = section.querySelector('#category-rename-name');
-  const renameStatus = section.querySelector('#category-rename-status');
-  const cancelRename = section.querySelector('#category-rename-cancel');
+  const editDialog = section.querySelector('#category-edit-dialog');
+  const editTitle = section.querySelector('#category-edit-title');
+  const editForm = section.querySelector('#category-edit-form');
+  const editFields = section.querySelector('#category-edit-fields');
+  const editNameField = section.querySelector('#category-edit-name-field');
+  const editName = section.querySelector('#category-rename-name');
+  const editParentField = section.querySelector('#category-edit-parent-field');
+  const editParent = section.querySelector('#category-move-parent');
+  const moveWarning = section.querySelector('#category-move-warning');
+  const editSubmit = section.querySelector('#category-edit-submit');
+  const editStatus = section.querySelector('#category-edit-status');
+  const cancelEdit = section.querySelector('#category-edit-cancel');
   let editingCategoryId;
+  let editingAction;
+  let hierarchy = [];
 
   function setBusy(busy) {
     fields.disabled = busy;
@@ -63,13 +82,68 @@ export function renderCategories(
       ?.focus({ preventScroll: true });
   }
 
+  function showMoveWarning() {
+    const parentId = editParent.value;
+    const categories = hierarchy.map(({ category }) => category);
+    moveWarning.textContent =
+      parentId && !isCategoryAvailable(parentId, categories)
+        ? 'A categoria ficará indisponível para novos lançamentos. Os vínculos existentes serão preservados.'
+        : '';
+  }
+
+  function setMoveDestinations(category) {
+    const branch = new Set([category.id]);
+    const options = document.createDocumentFragment();
+    for (const { category: candidate, path } of hierarchy) {
+      if (branch.has(candidate.parentId)) {
+        branch.add(candidate.id);
+      }
+      if (!branch.has(candidate.id)) {
+        options.append(new Option(path, candidate.id));
+      }
+    }
+    editParent.replaceChildren(editParent.options[0], options);
+    editParent.value = category.parentId ?? '';
+    showMoveWarning();
+  }
+
+  function openCategoryEditor(categoryId, action) {
+    const entry = hierarchy.find(({ category }) => category.id === categoryId);
+    if (!entry) {
+      return;
+    }
+
+    editingCategoryId = categoryId;
+    editingAction = action;
+    const isMove = action === 'move';
+    editTitle.textContent = isMove ? 'Mover categoria' : 'Renomear categoria';
+    editSubmit.textContent = isMove ? 'Mover categoria' : 'Salvar nome';
+    editNameField.hidden = isMove;
+    editName.disabled = isMove;
+    editParentField.hidden = !isMove;
+    editParent.disabled = !isMove;
+    editStatus.textContent = '';
+    editStatus.classList.remove('feedback-error');
+
+    if (isMove) {
+      setMoveDestinations(entry.category);
+      editDialog.showModal();
+      editParent.focus();
+    } else {
+      editName.value = entry.category.name;
+      editDialog.showModal();
+      editName.focus();
+      editName.select();
+    }
+  }
+
   async function refreshCategories() {
     retry.hidden = true;
     listStatus.textContent = 'Carregando categorias…';
 
     try {
       const categories = await listCategories();
-      const hierarchy = updateCategoryViews(categories, list, parentSelect);
+      hierarchy = updateCategoryViews(categories, list, parentSelect);
       onCategoriesLoaded(hierarchy);
       listStatus.textContent = categories.length === 0 ? 'Nenhuma categoria cadastrada.' : '';
     } catch {
@@ -126,14 +200,9 @@ export function renderCategories(
       return;
     }
 
-    const { categoryId, categoryAction, categoryName, nextActive } = button.dataset;
-    if (categoryAction === 'rename') {
-      editingCategoryId = categoryId;
-      renameName.value = categoryName;
-      renameStatus.textContent = '';
-      renameStatus.classList.remove('feedback-error');
-      renameDialog.showModal();
-      renameName.select();
+    const { categoryId, categoryAction, nextActive } = button.dataset;
+    if (categoryAction !== 'activation') {
+      openCategoryEditor(categoryId, categoryAction);
       return;
     }
 
@@ -156,42 +225,48 @@ export function renderCategories(
     }
   });
 
-  cancelRename.addEventListener('click', () => renameDialog.close());
-  renameDialog.addEventListener('cancel', (event) => {
-    if (renameFields.disabled) {
+  editParent.addEventListener('change', showMoveWarning);
+  cancelEdit.addEventListener('click', () => editDialog.close());
+  editDialog.addEventListener('cancel', (event) => {
+    if (editFields.disabled) {
       event.preventDefault();
     }
   });
 
-  renameForm.addEventListener('submit', async (event) => {
+  editForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (fields.disabled) {
       return;
     }
 
+    const isMove = editingAction === 'move';
+    const input = isMove ? editParent : editName;
+    const change = isMove ? moveCategory : renameCategory;
+    const value = isMove ? editParent.value || null : editName.value;
     setBusy(true);
-    renameFields.disabled = true;
-    renameStatus.classList.remove('feedback-error');
-    renameStatus.textContent = 'Salvando nome…';
+    editFields.disabled = true;
+    editStatus.classList.remove('feedback-error');
+    editStatus.textContent = 'Salvando alteração…';
 
     try {
-      await renameCategory(editingCategoryId, renameName.value);
+      await change(editingCategoryId, value);
       actionStatus.classList.remove('feedback-error');
-      actionStatus.textContent = 'Categoria renomeada.';
+      actionStatus.textContent = isMove ? 'Categoria movida.' : 'Categoria renomeada.';
       await refreshCategories();
-      renameDialog.close();
+      editDialog.close();
     } catch (error) {
-      renameStatus.classList.add('feedback-error');
-      renameStatus.textContent =
+      editStatus.classList.add('feedback-error');
+      editStatus.textContent =
+        (isMove ? MOVE_ERROR_MESSAGES.get(error?.message) : undefined) ??
         SAVE_ERROR_MESSAGES.get(error?.message) ??
-        'Não foi possível renomear a categoria. Tente novamente.';
+        'Não foi possível salvar a alteração. Tente novamente.';
     } finally {
-      renameFields.disabled = false;
+      editFields.disabled = false;
       setBusy(false);
-      if (renameDialog.open) {
-        renameName.focus();
+      if (editDialog.open) {
+        input.focus();
       } else {
-        focusCategoryAction(editingCategoryId, 'rename');
+        focusCategoryAction(editingCategoryId, editingAction);
       }
     }
   });
@@ -272,13 +347,14 @@ function renderCategory(category, path, depth, categories) {
   details.textContent = facts.join(' · ');
 
   const rename = createCategoryAction('Renomear', 'rename', path, category.id);
-  rename.dataset.categoryName = category.name;
   rename.setAttribute('aria-haspopup', 'dialog');
+  const move = createCategoryAction('Mover', 'move', path, category.id);
+  move.setAttribute('aria-haspopup', 'dialog');
   const toggle = createCategoryAction(action, 'activation', path, category.id);
   toggle.dataset.nextActive = String(isInactive);
 
   actions.className = 'category-actions';
-  actions.append(rename, toggle);
+  actions.append(rename, move, toggle);
 
   content.append(name, details);
   entry.append(content, actions);

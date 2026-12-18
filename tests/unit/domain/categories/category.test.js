@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   createCategory,
   isCategoryAvailable,
+  moveCategory,
   renameCategory,
   setCategoryActive,
 } from '../../../../src/domain/categories/category.js';
@@ -326,5 +327,90 @@ describe('renameCategory', () => {
     const category = createCategory(root);
 
     expect(() => renameCategory(category, name, [category])).toThrow(ErrorClass);
+  });
+});
+
+describe('moveCategory', () => {
+  const firstId = '123e4567-e89b-42d3-a456-426614174131';
+  const secondId = '123e4567-e89b-42d3-a456-426614174132';
+  const childId = '123e4567-e89b-42d3-a456-426614174133';
+  const leafId = '123e4567-e89b-42d3-a456-426614174134';
+  const unavailableId = '123e4567-e89b-42d3-a456-426614174135';
+
+  function createHierarchy() {
+    const first = createCategory({ id: firstId, name: 'Moradia', compatibility: 'expense' });
+    const second = createCategory({ id: secondId, name: 'Serviços', compatibility: 'both' }, [
+      first,
+    ]);
+    const child = createCategory(
+      { id: childId, name: 'Energia', parentId: firstId, compatibility: 'expense' },
+      [first, second],
+    );
+    const leaf = createCategory(
+      { id: leafId, name: 'Iluminação', parentId: childId, compatibility: 'expense' },
+      [first, second, child],
+    );
+    return { first, second, child, leaf, categories: [first, second, child, leaf] };
+  }
+
+  test('moves a category to a different parent and to the root with the same identity', () => {
+    const { first, second, child, leaf, categories } = createHierarchy();
+    const moved = moveCategory(child, secondId.toUpperCase(), categories);
+    const root = moveCategory(moved, null, [first, second, moved, leaf]);
+
+    expect(moved).toEqual({ ...child, parentId: secondId });
+    expect(root).toEqual({ ...child, parentId: null });
+    expect(Object.isFrozen(moved)).toBe(true);
+    expect(leaf.parentId).toBe(child.id);
+    expect(child.parentId).toBe(first.id);
+  });
+
+  test('derives unavailability after a move under an inactive parent', () => {
+    const { first, child, leaf, categories } = createHierarchy();
+    const unavailable = createCategory(
+      { id: unavailableId, name: 'Antigas', compatibility: 'expense', isActive: false },
+      categories,
+    );
+    const moved = moveCategory(child, unavailableId, [...categories, unavailable]);
+
+    expect(moved.isActive).toBe(true);
+    expect(leaf.isActive).toBe(true);
+    expect(isCategoryAvailable(leaf.id, [first, unavailable, moved, leaf])).toBe(false);
+  });
+
+  test.each([firstId, childId, leafId])(
+    'rejects a move under itself or descendant %s',
+    (parentId) => {
+      const { first, categories } = createHierarchy();
+
+      expect(() => moveCategory(first, parentId, categories)).toThrow(RangeError);
+    },
+  );
+
+  test('rejects a destination with an equivalent category name', () => {
+    const { child, categories } = createHierarchy();
+    const existing = createCategory(
+      { id: unavailableId, name: ' ENERGIA ', parentId: secondId, compatibility: 'expense' },
+      categories,
+    );
+
+    expect(() => moveCategory(child, secondId, [...categories, existing])).toThrow(
+      'Category name already exists under the same parent',
+    );
+  });
+
+  test('rejects an incompatible parent or a nonexistent parent', () => {
+    const { child, categories } = createHierarchy();
+    const income = createCategory(
+      { id: unavailableId, name: 'Receitas', compatibility: 'income' },
+      categories,
+    );
+
+    expect(() => moveCategory(child, income.id, [...categories, income])).toThrow(
+      'Category compatibility exceeds parent compatibility',
+    );
+    expect(() => moveCategory(child, unavailableId, categories)).toThrow(
+      'Parent category does not exist',
+    );
   });
 });

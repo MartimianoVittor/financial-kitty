@@ -169,25 +169,38 @@
           </div>
 
           <dialog
-            id="category-rename-dialog"
+            id="category-edit-dialog"
             class="category-dialog"
-            aria-labelledby="category-rename-title"
+            aria-labelledby="category-edit-title"
           >
-            <h3 id="category-rename-title">Renomear categoria</h3>
-            <form id="category-rename-form">
-              <fieldset id="category-rename-fields">
-                <div class="field">
+            <h3 id="category-edit-title">Renomear categoria</h3>
+            <form id="category-edit-form">
+              <fieldset id="category-edit-fields">
+                <div id="category-edit-name-field" class="field">
                   <label for="category-rename-name">Novo nome</label>
-                  <input id="category-rename-name" name="name" type="text" required autofocus />
+                  <input id="category-rename-name" name="name" type="text" required />
+                </div>
+                <div id="category-edit-parent-field" class="field" hidden>
+                  <label for="category-move-parent">Mover para</label>
+                  <select
+                    id="category-move-parent"
+                    name="parentId"
+                    aria-describedby="category-move-warning"
+                  >
+                    <option value="">Sem categoria superior (raiz)</option>
+                  </select>
+                  <p id="category-move-warning" class="feedback" role="status"></p>
                 </div>
                 <div class="category-actions">
-                  <button class="primary-button" type="submit">Salvar nome</button>
-                  <button id="category-rename-cancel" class="secondary-button" type="button">
+                  <button id="category-edit-submit" class="primary-button" type="submit">
+                    Salvar nome
+                  </button>
+                  <button id="category-edit-cancel" class="secondary-button" type="button">
                     Cancelar
                   </button>
                 </div>
               </fieldset>
-              <p id="category-rename-status" class="feedback" role="status"></p>
+              <p id="category-edit-status" class="feedback" role="status"></p>
             </form>
           </dialog>
         </section>

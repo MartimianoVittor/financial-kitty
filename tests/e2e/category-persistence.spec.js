@@ -374,3 +374,54 @@ test('persists a renamed category and keeps its identity and hierarchy', async (
   expect(result.failures).toEqual(['RangeError', 'RangeError']);
   expect(result.categories).toEqual([result.renamed, result.child, result.sibling]);
 });
+
+test('allows only one concurrent move when reciprocal parents would create a cycle', async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const databaseName = 'categories-reciprocal-move-test';
+    const repository = await openCategoryRepository(databaseName);
+    const otherConnection = await openCategoryRepository(databaseName);
+    let first;
+    let second;
+    let outcomes;
+
+    try {
+      first = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174136',
+        name: 'Moradia',
+        compatibility: 'expense',
+      });
+      second = await repository.insert({
+        id: '123e4567-e89b-42d3-a456-426614174137',
+        name: 'Serviços',
+        compatibility: 'expense',
+      });
+      outcomes = await Promise.allSettled([
+        repository.move(first.id, second.id),
+        otherConnection.move(second.id, first.id),
+      ]);
+    } finally {
+      otherConnection.close();
+      repository.close();
+    }
+
+    const reopened = await openCategoryRepository(databaseName);
+    try {
+      const saved = await reopened.list();
+      const committed = outcomes.find((outcome) => outcome.status === 'fulfilled');
+      const rejected = outcomes.find((outcome) => outcome.status === 'rejected');
+      return { first, second, saved, committed: committed?.value, error: rejected?.reason.name };
+    } finally {
+      reopened.close();
+    }
+  });
+
+  expect(result.error).toBe('RangeError');
+  expect(result.saved.map((category) => category.id)).toEqual([result.first.id, result.second.id]);
+  const root = result.saved.find((category) => category.parentId === null);
+  const child = result.saved.find((category) => category.parentId !== null);
+  expect(child).toEqual({ ...result.committed, parentId: root.id });
+});

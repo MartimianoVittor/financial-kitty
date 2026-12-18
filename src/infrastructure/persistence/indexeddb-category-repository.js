@@ -1,5 +1,6 @@
 import {
   createCategory,
+  moveCategory,
   normalizeCategoryId,
   renameCategory,
   setCategoryActive,
@@ -30,6 +31,12 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
     async rename(id, name) {
       return updateCategory(database, id, (category, categories) =>
         renameCategory(category, name, categories),
+      );
+    },
+
+    async move(id, parentId) {
+      return updateCategory(database, id, (category, categories) =>
+        moveCategory(category, parentId, categories),
       );
     },
 

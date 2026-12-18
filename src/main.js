@@ -1,6 +1,7 @@
 import {
   changeCategoryActivation,
   listCategories,
+  moveCategory,
   registerCategory,
   renameCategory,
 } from './application/categories/category-use-cases.js';
@@ -54,5 +55,6 @@ renderCategories(root.querySelector('#categories'), {
   changeCategoryActivation: async (id, isActive) =>
     changeCategoryActivation(id, isActive, await getCategoryRepository()),
   renameCategory: async (id, name) => renameCategory(id, name, await getCategoryRepository()),
+  moveCategory: async (id, parentId) => moveCategory(id, parentId, await getCategoryRepository()),
   onCategoriesLoaded: updateTransactionCategories,
 });

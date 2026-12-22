@@ -2,11 +2,14 @@ import { validateCategoryAssignment } from '../../domain/categories/category.js'
 import {
   createTransaction,
   normalizeTransactionId,
+  previewTransactionReclassification,
+  reclassifyTransaction,
 } from '../../domain/transactions/transaction.js';
 import {
   DATABASE_NAME,
   TRANSACTION_STORE,
   openDatabase,
+  runCategoryTransactionRequests,
   runStoreRequest,
   writeWithCategories,
 } from './indexeddb-database.js';
@@ -37,6 +40,26 @@ export async function openTransactionRepository(databaseName = DATABASE_NAME) {
       );
       return record === undefined ? null : restoreTransaction(record);
     },
+    async previewReclassification(id) {
+      return runReclassificationRequest(
+        database,
+        id,
+        'readonly',
+        previewTransactionReclassification,
+      );
+    },
+    async reclassify(plan) {
+      return runReclassificationRequest(
+        database,
+        plan.transactionId,
+        'readwrite',
+        (record, categories, store) => {
+          const updated = reclassifyTransaction(record, plan, categories);
+          store.put(updated);
+          return restoreTransaction(updated);
+        },
+      );
+    },
 
     async list() {
       const records = await runStoreRequest(database, TRANSACTION_STORE, 'readonly', (store) =>
@@ -49,6 +72,21 @@ export async function openTransactionRepository(databaseName = DATABASE_NAME) {
       database.close();
     },
   };
+}
+
+function runReclassificationRequest(database, id, mode, processRecord) {
+  const key = normalizeTransactionId(id);
+  return runCategoryTransactionRequests(
+    database,
+    mode,
+    (store) => store.get(key),
+    (categories, record, _categoryStore, store) => {
+      if (record === undefined) {
+        throw new RangeError('Transaction does not exist');
+      }
+      return processRecord(record, categories, store);
+    },
+  );
 }
 
 function restoreTransaction({ id, originalAmount, ...details }) {

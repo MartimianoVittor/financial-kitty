@@ -4,6 +4,94 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('reclassifies one stored record and rejects a competing link or a changed category path', async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const { registerTransaction, previewTransactionReclassification, reclassifyTransaction } =
+      await import('/src/application/transactions/transaction-use-cases.js');
+    const databaseName = 'transactions-reclassification-test';
+    const categories = await openCategoryRepository(databaseName);
+    const first = await openTransactionRepository(databaseName);
+    const second = await openTransactionRepository(databaseName);
+    const addCategory = (name, parentId = null) =>
+      categories.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        compatibility: 'expense',
+        parentId,
+      });
+    const attempt = (plan, repository) =>
+      reclassifyTransaction(plan, repository).then(
+        () => null,
+        (error) => error.message,
+      );
+
+    try {
+      const home = await addCategory('Casa');
+      const power = await addCategory('Energia', home.id);
+      const work = await addCategory('Trabalho');
+      const expense = await registerTransaction(
+        {
+          type: 'expense',
+          description: 'Conta fictícia',
+          amountMinor: 15000,
+          currency: 'BRL',
+          competenceDate: '2026-12-17',
+          dueDate: '2026-12-22',
+          dueTimeZone: 'Europe/Lisbon',
+        },
+        first,
+      );
+      const planFor = async (repository, categoryId) => {
+        const preview = await previewTransactionReclassification(expense.id, repository);
+        return preview.destinations.find((item) => item.categoryId === categoryId);
+      };
+      const originalPlan = await planFor(first, power.id);
+      const competingPlan = await planFor(second, work.id);
+      await reclassifyTransaction(competingPlan, second);
+      const linkError = await attempt(originalPlan, first);
+      const afterLinkConflict = await first.findById(expense.id);
+      const stalePath = await planFor(first, power.id);
+      await categories.rename(home.id, 'Moradia');
+      const pathError = await attempt(stalePath, first);
+      const afterPathConflict = await second.findById(expense.id);
+      await reclassifyTransaction(await planFor(first, power.id), first);
+      const afterFreshPlan = await second.findById(expense.id);
+      await categories.trash(power.id);
+      await reclassifyTransaction(await planFor(first, null), first);
+
+      return {
+        expense,
+        work,
+        power,
+        linkError,
+        pathError,
+        afterLinkConflict,
+        afterPathConflict,
+        afterFreshPlan,
+        cleared: await second.findById(expense.id),
+      };
+    } finally {
+      first.close();
+      second.close();
+      categories.close();
+    }
+  });
+
+  expect(result.linkError).toBe('Transaction reclassification changed since confirmation');
+  expect(result.pathError).toBe('Transaction reclassification changed since confirmation');
+  expect(result.afterLinkConflict).toEqual({ ...result.expense, categoryId: result.work.id });
+  expect(result.afterPathConflict).toEqual(result.afterLinkConflict);
+  expect(result.afterFreshPlan).toEqual({ ...result.expense, categoryId: result.power.id });
+  expect(result.cleared).toEqual(result.expense);
+  expect(result.cleared).not.toHaveProperty('categoryId');
+});
+
 test('registers and lists transactions after reopening IndexedDB', async ({ page }) => {
   const databaseName = 'transactions-reopen-test';
   const saved = await page.evaluate(async (name) => {

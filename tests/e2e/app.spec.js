@@ -1,5 +1,504 @@
 import { test, expect } from '@playwright/test';
 
+test('changes or clears one transaction category from the history and refreshes a stale choice', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const fixture = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const categories = await openCategoryRepository();
+    const transactions = await openTransactionRepository();
+    const addCategory = (name, compatibility, parentId = null) =>
+      categories.insert({ id: globalThis.crypto.randomUUID(), name, compatibility, parentId });
+
+    try {
+      const home = await addCategory('Casa', 'expense');
+      const power = await addCategory('Energia', 'expense', home.id);
+      await addCategory('Receitas', 'income');
+      const archived = await addCategory('Papelaria', 'expense');
+      await categories.trash(archived.id);
+      await transactions.insert({
+        id: globalThis.crypto.randomUUID(),
+        type: 'expense',
+        description: 'Conta fictícia',
+        competenceDate: '2026-12-17',
+        originalAmount: { amountMinor: 18000, currency: 'BRL', scale: 2 },
+      });
+      return { homeId: home.id, powerId: power.id };
+    } finally {
+      transactions.close();
+      categories.close();
+    }
+  });
+  await page.reload();
+
+  const history = page.getByRole('list', { name: 'Lançamentos cadastrados' });
+  const entry = history.getByRole('listitem').filter({ hasText: 'Conta fictícia' });
+  const action = entry.getByRole('button', { name: 'Alterar categoria de Conta fictícia' });
+  const dialog = page.getByRole('dialog', { name: 'Alterar categoria' });
+  const category = dialog.getByLabel('Nova categoria');
+  const save = dialog.getByRole('button', { name: 'Salvar categoria' });
+
+  await action.click();
+  await expect(dialog).toContainText('Categoria atual: Sem categoria');
+  await expect(save).toBeDisabled();
+  await expect(category.getByRole('option', { name: 'Receitas' })).toHaveCount(0);
+  await expect(category.getByRole('option', { name: 'Papelaria' })).toHaveCount(0);
+  await category.selectOption({ label: 'Casa / Energia' });
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(action).toBeFocused();
+  await expect(entry).not.toContainText('Casa / Energia');
+
+  await action.click();
+  await category.selectOption({ label: 'Casa / Energia' });
+  await page.evaluate(async (id) => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    try {
+      await repository.rename(id, 'Moradia');
+    } finally {
+      repository.close();
+    }
+  }, fixture.homeId);
+  await save.click();
+  await expect(dialog.getByRole('status')).toContainText('Os dados mudaram');
+  await expect(save).toBeDisabled();
+  await category.selectOption({ label: 'Moradia / Energia' });
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(action).toBeFocused();
+  await expect(entry).toContainText('Moradia / Energia');
+  await expect(entry).toContainText('180,00');
+
+  await page.evaluate(async (id) => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    try {
+      await repository.trash(id);
+    } finally {
+      repository.close();
+    }
+  }, fixture.powerId);
+  await page.reload();
+  await expect(entry).toContainText('Moradia / Energia (na lixeira)');
+  await action.click();
+  await expect(dialog).toContainText('Categoria atual: Moradia / Energia (na lixeira)');
+  await expect(save).toBeDisabled();
+  await category.selectOption({ label: 'Sem categoria' });
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(entry).not.toContainText('Moradia / Energia');
+  await page.reload();
+  await expect(entry).toContainText('180,00');
+  await action.click();
+  await expect(dialog).toContainText('Categoria atual: Sem categoria');
+});
+
+test('previews and merges a leaf, updates history and restores only the category', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const categories = await openCategoryRepository();
+    const transactions = await openTransactionRepository();
+    const addCategory = (name, parentId = null) =>
+      categories.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        parentId,
+        compatibility: 'expense',
+      });
+    const addTransaction = (description, categoryId) =>
+      transactions.insert({
+        id: globalThis.crypto.randomUUID(),
+        type: 'expense',
+        description,
+        categoryId,
+        competenceDate: '2026-12-17',
+        originalAmount: { amountMinor: 12500, currency: 'BRL', scale: 2 },
+      });
+    try {
+      const home = await addCategory('Casa');
+      const work = await addCategory('Trabalho');
+      const source = await addCategory('Internet', home.id);
+      const namesake = await addCategory('Internet', work.id);
+      await addCategory('Serviços');
+      await addTransaction('Internet residencial', source.id);
+      await addTransaction('Internet profissional', namesake.id);
+    } finally {
+      transactions.close();
+      categories.close();
+    }
+  });
+  await page.reload();
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const picker = page.getByLabel('Categoria principal', { exact: true });
+  const history = page.getByRole('list', { name: 'Lançamentos cadastrados' });
+  const source = 'Casa / Internet';
+  const destination = 'Serviços';
+  const other = 'Trabalho / Internet';
+  const entry = history.getByRole('listitem').filter({ hasText: 'Internet residencial' });
+  const otherEntry = history.getByRole('listitem').filter({ hasText: 'Internet profissional' });
+  const option = picker.locator('option').filter({ hasText: source });
+  await expect(option).toHaveCount(1);
+  const originalId = await option.getAttribute('value');
+  const merge = categories.getByRole('button', { name: `Mesclar ${source}` });
+  const restore = categories.getByRole('button', { name: `Restaurar ${source}` });
+  const dialog = page.getByRole('dialog', { name: 'Mesclar categorias' });
+  const destinationPicker = dialog.getByLabel('Categoria de destino');
+  const confirm = dialog.getByRole('button', { name: 'Mesclar e enviar origem à lixeira' });
+
+  await merge.click();
+  await expect(confirm).toBeDisabled();
+  await destinationPicker.selectOption({ label: destination });
+  await expect(dialog.getByRole('list', { name: 'Lançamentos a transferir' })).toContainText(
+    'Internet residencial',
+  );
+  await expect(dialog.getByRole('listitem')).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(merge).toBeFocused();
+  await expect(entry).toContainText(source);
+
+  await merge.click();
+  await destinationPicker.selectOption({ label: destination });
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(restore).toBeFocused();
+  await expect(option).toHaveCount(0);
+  await expect(entry).toContainText(destination);
+  await expect(entry).toContainText('125,00');
+  await expect(otherEntry).toContainText(other);
+
+  await page.reload();
+  await expect(entry).toContainText(destination);
+  await expect(otherEntry).toContainText(other);
+  await restore.click();
+  await expect(option).toHaveAttribute('value', originalId);
+  await expect(entry).toContainText(destination);
+});
+
+test('resolves merge conflicts in the dialog and persists the reviewed destinations', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const leafId = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const categories = await openCategoryRepository();
+    const transactions = await openTransactionRepository();
+    const addCategory = (name, parentId = null, compatibility = 'expense') =>
+      categories.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        parentId,
+        compatibility,
+      });
+    const addTransaction = (description, categoryId, type = 'expense') =>
+      transactions.insert({
+        id: globalThis.crypto.randomUUID(),
+        type,
+        description,
+        categoryId,
+        competenceDate: '2026-12-17',
+        originalAmount: { amountMinor: 18000, currency: 'BRL', scale: 2 },
+      });
+    try {
+      const source = await addCategory('Casa', null, 'both');
+      const internet = await addCategory('Internet', source.id);
+      const fiber = await addCategory('Fibra', internet.id);
+      const archived = await addCategory('Cabo', source.id);
+      await addCategory('Recebimentos', source.id, 'income');
+      const conflict = await addCategory('Trabalho');
+      const namesake = await addCategory('Internet', conflict.id);
+      await addCategory('Moradia', null, 'both');
+      await addCategory('Reembolsos', null, 'income');
+      await addTransaction('Despesa da casa', source.id);
+      await addTransaction('Plano de fibra', fiber.id);
+      await addTransaction('Reembolso fictício', source.id, 'income');
+      await categories.trash(archived.id);
+      await categories.trash(namesake.id);
+      return fiber.id;
+    } finally {
+      transactions.close();
+      categories.close();
+    }
+  });
+  await page.reload();
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const picker = page.getByLabel('Categoria principal', { exact: true });
+  const history = page.getByRole('list', { name: 'Lançamentos cadastrados' });
+  const direct = history.getByRole('listitem').filter({ hasText: 'Despesa da casa' });
+  const nested = history.getByRole('listitem').filter({ hasText: 'Plano de fibra' });
+  const income = history.getByRole('listitem').filter({ hasText: 'Reembolso fictício' });
+  const merge = categories.getByRole('button', { name: 'Mesclar Casa', exact: true });
+  const restore = categories.getByRole('button', { name: 'Restaurar Casa', exact: true });
+  const archived = categories.getByRole('button', { name: 'Restaurar Casa / Cabo', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Mesclar categorias' });
+  const destination = dialog.getByLabel('Categoria de destino');
+  const confirm = dialog.getByRole('button', { name: 'Mesclar e enviar origem à lixeira' });
+
+  await expect(nested).toContainText('Casa / Internet / Fibra');
+  await merge.click();
+  await expect(
+    destination.getByRole('option', { name: 'Casa / Internet', exact: true }),
+  ).toHaveCount(0);
+  await destination.selectOption({ label: 'Trabalho' });
+  await expect(dialog.getByRole('group', { name: 'Casa / Internet', exact: true })).toContainText(
+    'O nome já está reservado no destino escolhido.',
+  );
+  await expect(confirm).toBeDisabled();
+
+  await dialog.getByLabel('Novo nome de Casa / Internet (opcional)').fill('Internet residencial');
+  await dialog.getByLabel('Superior de Casa / Recebimentos').selectOption({ label: 'Moradia' });
+  await dialog.getByLabel('Destino das receitas').selectOption({ label: 'Reembolsos' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Atualizar prévia' }).click();
+  await expect(dialog.getByRole('list', { name: 'Subcategorias que serão movidas' })).toContainText(
+    'Casa / Internet para Trabalho / Internet residencial',
+  );
+  await expect(dialog.getByRole('list', { name: 'Subcategorias que serão movidas' })).toContainText(
+    'Casa / Recebimentos para Moradia / Recebimentos',
+  );
+  await expect(
+    dialog.getByRole('list', { name: 'Subcategorias que permanecerão na lixeira' }),
+  ).toContainText('Casa / Cabo');
+  const transfers = dialog.getByRole('list', { name: 'Lançamentos a transferir' });
+  await expect(
+    transfers.getByRole('listitem').filter({ hasText: 'Despesa da casa' }),
+  ).toContainText('Destino Trabalho');
+  await expect(
+    transfers.getByRole('listitem').filter({ hasText: 'Reembolso fictício' }),
+  ).toContainText('Destino Reembolsos');
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(direct).toContainText('Trabalho');
+  await expect(nested).toContainText('Trabalho / Internet residencial / Fibra');
+  await expect(income).toContainText('Reembolsos');
+  await expect(
+    picker.locator('option').filter({ hasText: 'Trabalho / Internet residencial / Fibra' }),
+  ).toHaveAttribute('value', leafId);
+
+  await page.reload();
+  await expect(nested).toContainText('Trabalho / Internet residencial / Fibra');
+  await expect(income).toContainText('Reembolsos');
+  await restore.click();
+  await expect(restore).toHaveCount(0);
+  await expect(archived).toBeEnabled();
+  await expect(direct).toContainText('Trabalho');
+  await expect(nested).toContainText('Trabalho / Internet residencial / Fibra');
+  await expect(income).toContainText('Reembolsos');
+});
+
+test('trashes and restores a leaf category without losing linked transactions', async ({
+  page,
+}) => {
+  await page.goto('/');
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const name = categories.getByLabel('Nome da categoria', { exact: true });
+  const compatibility = categories.getByLabel('Aceita', { exact: true });
+  const parent = categories.getByLabel('Categoria superior');
+  const save = categories.getByRole('button', { name: 'Salvar categoria' });
+  const picker = page.getByLabel('Categoria principal', { exact: true });
+  const leafOption = picker.locator('option').filter({ hasText: 'Moradia / Energia' });
+  const deleteButton = categories.getByRole('button', { name: 'Excluir Moradia / Energia' });
+  const restoreButton = categories.getByRole('button', { name: 'Restaurar Moradia / Energia' });
+
+  await name.fill('Moradia');
+  await compatibility.selectOption('expense');
+  await save.click();
+  await parent.selectOption({ label: 'Moradia' });
+  await name.fill('Energia');
+  await compatibility.selectOption('expense');
+  await save.click();
+  await picker.selectOption({ label: 'Moradia / Energia' });
+  const categoryId = await picker.inputValue();
+  await page.getByLabel('Descrição', { exact: true }).fill('Conta fictícia');
+  await page.getByLabel('Valor (R$)').fill('150,00');
+  await page.getByLabel('Competência').fill('2026-12-17');
+  await page.getByRole('button', { name: 'Salvar lançamento' }).click();
+
+  const history = page.getByRole('list', { name: 'Lançamentos cadastrados' });
+  const entry = history.getByRole('listitem').filter({ hasText: 'Conta fictícia' });
+  await expect(entry).toContainText('Moradia / Energia');
+  await deleteButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Excluir categoria' });
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(deleteButton).toBeFocused();
+  await expect(leafOption).toHaveCount(1);
+
+  await deleteButton.click();
+  await dialog.getByRole('button', { name: 'Enviar à lixeira' }).click();
+  await expect(restoreButton).toBeEnabled();
+  await expect(deleteButton).toHaveCount(0);
+  await expect(leafOption).toHaveCount(0);
+  await expect(parent.locator('option').filter({ hasText: 'Energia' })).toHaveCount(0);
+  await expect(entry).toContainText('Moradia / Energia (na lixeira)');
+
+  await page.reload();
+  await expect(restoreButton).toBeEnabled();
+  await expect(entry).toContainText('Moradia / Energia (na lixeira)');
+  await expect(entry).toContainText('150,00');
+  await restoreButton.click();
+  await expect(deleteButton).toBeEnabled();
+  await expect(entry).not.toContainText('na lixeira');
+  await page.reload();
+  await expect(leafOption).toHaveAttribute('value', categoryId);
+  await expect(entry).toContainText('Moradia / Energia');
+});
+
+test('trashes a category branch and keeps a namesake in another branch available', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const ids = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    const addCategory = (name, parentId = null) =>
+      repository.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        parentId,
+        compatibility: 'expense',
+      });
+
+    try {
+      const home = await addCategory('Casa');
+      const internet = await addCategory('Internet', home.id);
+      const fiber = await addCategory('Fibra', internet.id);
+      const work = await addCategory('Trabalho');
+      const namesake = await addCategory('Internet', work.id);
+      return { fiber: fiber.id, namesake: namesake.id };
+    } finally {
+      repository.close();
+    }
+  });
+  await page.reload();
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  const picker = page.getByLabel('Categoria principal', { exact: true });
+  const option = (id) => picker.locator(`option[value="${id}"]`);
+  await picker.selectOption(ids.fiber);
+  await page.getByLabel('Descrição', { exact: true }).fill('Plano de fibra fictício');
+  await page.getByLabel('Valor (R$)').fill('89,00');
+  await page.getByLabel('Competência').fill('2026-12-17');
+  await page.getByRole('button', { name: 'Salvar lançamento' }).click();
+
+  const entry = page
+    .getByRole('list', { name: 'Lançamentos cadastrados' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Plano de fibra fictício' });
+  await expect(entry).toContainText('Casa / Internet / Fibra');
+  await categories.getByRole('button', { name: 'Excluir Casa', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Excluir categoria' });
+  const preview = dialog.getByRole('list', { name: 'Categorias que vão para a lixeira' });
+  await expect(preview.getByRole('listitem')).toHaveText([
+    'Casa',
+    'Casa / Internet',
+    'Casa / Internet / Fibra',
+  ]);
+  await dialog.getByRole('button', { name: 'Enviar ramo à lixeira' }).click();
+  await expect(option(ids.fiber)).toHaveCount(0);
+  await expect(option(ids.namesake)).toHaveText('Trabalho / Internet');
+  await expect(entry).toContainText('Casa / Internet / Fibra (na lixeira)');
+
+  await page.reload();
+  const restore = (path) =>
+    categories.getByRole('button', { name: `Restaurar ${path}`, exact: true });
+  await restore('Casa / Internet').click();
+  await expect(categories.getByText('Restaure a categoria superior primeiro.')).toBeVisible();
+  await restore('Casa').click();
+  await expect(restore('Casa / Internet')).toBeEnabled();
+  await expect(option(ids.fiber)).toHaveCount(0);
+  await restore('Casa / Internet').click();
+  await restore('Casa / Internet / Fibra').click();
+  await expect(option(ids.fiber)).toHaveText('Casa / Internet / Fibra');
+  await expect(option(ids.namesake)).toHaveText('Trabalho / Internet');
+  await expect(entry).toContainText('89,00');
+  await expect(entry).not.toContainText('na lixeira');
+});
+
+test('moves children to selected destinations before trashing their parent', async ({ page }) => {
+  await page.goto('/');
+  const ids = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const repository = await openCategoryRepository();
+    const add = (name, parentId = null) =>
+      repository.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        parentId,
+        compatibility: 'expense',
+      });
+
+    try {
+      const home = await add('Casa');
+      const work = await add('Trabalho');
+      const internet = await add('Internet', home.id);
+      const fiber = await add('Fibra', internet.id);
+      const power = await add('Energia', home.id);
+      const water = await add('Água', home.id);
+      await repository.trash(water.id);
+      return { work: work.id, fiber: fiber.id, power: power.id };
+    } finally {
+      repository.close();
+    }
+  });
+  await page.reload();
+
+  const picker = page.getByLabel('Categoria principal', { exact: true });
+  const option = (id) => picker.locator(`option[value="${id}"]`);
+  await picker.selectOption(ids.fiber);
+  await page.getByLabel('Descrição', { exact: true }).fill('Fibra fictícia');
+  await page.getByLabel('Valor (R$)').fill('89,00');
+  await page.getByLabel('Competência').fill('2026-12-17');
+  await page.getByRole('button', { name: 'Salvar lançamento' }).click();
+  const entry = page.getByRole('listitem').filter({ hasText: 'Fibra fictícia' });
+  await expect(entry).toContainText('Casa / Internet / Fibra');
+
+  const categories = page.getByRole('region', { name: 'Categorias', exact: true });
+  await categories.getByRole('button', { name: 'Excluir Casa', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Excluir categoria' });
+  await dialog
+    .getByLabel('O que fazer com as subcategorias?')
+    .selectOption({ label: 'Mover subcategorias' });
+  const internet = dialog.getByLabel('Destino de Casa / Internet');
+  const power = dialog.getByLabel('Destino de Casa / Energia');
+  await expect(internet.locator('option').filter({ hasText: 'Casa' })).toHaveCount(0);
+  await expect(dialog.getByLabel('Destino de Casa / Água')).toHaveCount(0);
+  await internet.selectOption(ids.work);
+  await power.selectOption({ label: 'Sem categoria superior (raiz)' });
+  await dialog.getByRole('button', { name: 'Mover e enviar à lixeira' }).click();
+
+  const restoreParent = categories.getByRole('button', { name: 'Restaurar Casa', exact: true });
+  await expect(restoreParent).toBeEnabled();
+  await expect(option(ids.fiber)).toHaveText('Trabalho / Internet / Fibra');
+  await expect(option(ids.power)).toHaveText('Energia');
+  await expect(entry).toContainText('Trabalho / Internet / Fibra');
+  await expect(entry).toContainText('89,00');
+  await page.reload();
+  await expect(entry).toContainText('Trabalho / Internet / Fibra');
+  await restoreParent.click();
+  await expect(categories.getByRole('button', { name: 'Restaurar Casa / Água' })).toBeEnabled();
+  await expect(option(ids.fiber)).toHaveText('Trabalho / Internet / Fibra');
+  await expect(option(ids.power)).toHaveText('Energia');
+});
+
 test('loads the Financial Kitty application', async ({ page }) => {
   await page.goto('/');
 

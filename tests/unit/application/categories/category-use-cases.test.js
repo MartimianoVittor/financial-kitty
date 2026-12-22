@@ -4,6 +4,8 @@ import {
   changeCategoryActivation,
   listCategories,
   registerCategory,
+  restoreCategory,
+  trashCategory,
 } from '../../../../src/application/categories/category-use-cases.js';
 
 const input = Object.freeze({
@@ -107,4 +109,18 @@ describe('listCategories', () => {
 
     await expect(listCategories(repository)).rejects.toBe(failure);
   });
+});
+
+test('returns the result confirmed by the repository when trashing and restoring a category', async () => {
+  const deleted = { ...input, isDeleted: true };
+  const restored = { ...input, isDeleted: false };
+  const repository = {
+    trash: vi.fn().mockResolvedValue(deleted),
+    restore: vi.fn().mockResolvedValue(restored),
+  };
+
+  await expect(trashCategory(input.id, repository)).resolves.toBe(deleted);
+  await expect(restoreCategory(input.id, repository)).resolves.toBe(restored);
+  expect(repository.trash).toHaveBeenCalledExactlyOnceWith(input.id);
+  expect(repository.restore).toHaveBeenCalledExactlyOnceWith(input.id);
 });

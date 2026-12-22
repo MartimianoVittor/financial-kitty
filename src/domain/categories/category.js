@@ -30,6 +30,7 @@ export function createCategory(
 }
 
 export function setCategoryActive(category, isActive) {
+  validateCategoryEditable(category);
   return Object.freeze({
     ...category,
     id: normalizeCategoryId(category?.id),
@@ -39,6 +40,7 @@ export function setCategoryActive(category, isActive) {
 
 export function renameCategory(category, name, existingCategories) {
   validateCategoryCollection(existingCategories);
+  validateCategoryEditable(category);
   const renamed = {
     ...category,
     id: normalizeCategoryId(category?.id),
@@ -50,6 +52,7 @@ export function renameCategory(category, name, existingCategories) {
 
 export function moveCategory(category, parentId, existingCategories) {
   validateCategoryCollection(existingCategories);
+  validateCategoryEditable(category);
   const moved = {
     ...category,
     id: normalizeCategoryId(category?.id),
@@ -68,11 +71,369 @@ export function moveCategory(category, parentId, existingCategories) {
   return Object.freeze(moved);
 }
 
+export function trashCategory(category, existingCategories) {
+  validateCategoryCollection(existingCategories);
+  const id = normalizeCategoryId(category?.id);
+  if (existingCategories.some((candidate) => candidate.parentId === id)) {
+    throw new RangeError('Category with children cannot be trashed');
+  }
+  return Object.freeze({ ...category, id, isDeleted: true });
+}
+
+export function trashCategoryBranch(category, existingCategories, confirmedDescendantIds) {
+  validateCategoryEditable(category);
+  if (!Array.isArray(confirmedDescendantIds)) {
+    throw new TypeError('Confirmed category IDs must be an array');
+  }
+
+  const descendants = listCategoryDescendants(category?.id, existingCategories).filter(
+    (descendant) => descendant.isDeleted !== true,
+  );
+  const confirmedIds = new Set(confirmedDescendantIds.map(normalizeCategoryId));
+  if (
+    confirmedIds.size !== confirmedDescendantIds.length ||
+    confirmedIds.size !== descendants.length ||
+    descendants.some((descendant) => !confirmedIds.has(descendant.id))
+  ) {
+    throw new RangeError('Category branch changed since confirmation');
+  }
+
+  return [category, ...descendants].map((record) => Object.freeze({ ...record, isDeleted: true }));
+}
+
+export function moveChildrenAndTrashCategory(category, existingCategories, destinations) {
+  validateCategoryEditable(category);
+  if (!Array.isArray(destinations)) {
+    throw new TypeError('Category destinations must be an array');
+  }
+
+  const id = normalizeCategoryId(category?.id);
+  const descendants = listCategoryDescendants(id, existingCategories);
+  const children = descendants.filter((child) => child.parentId === id && child.isDeleted !== true);
+  const destinationsByChild = new Map(
+    destinations.map(({ id: childId, parentId }) => [
+      normalizeCategoryId(childId),
+      parentId === null ? null : normalizeCategoryId(parentId),
+    ]),
+  );
+  if (
+    destinationsByChild.size !== destinations.length ||
+    destinationsByChild.size !== children.length ||
+    children.some((child) => !destinationsByChild.has(child.id))
+  ) {
+    throw new RangeError('Category children changed since confirmation');
+  }
+
+  const branchIds = new Set([id, ...descendants.map((descendant) => descendant.id)]);
+  const finalCategories = [...existingCategories];
+  const movedChildren = children.map((child) => {
+    const parentId = destinationsByChild.get(child.id);
+    if (branchIds.has(parentId)) {
+      throw new RangeError('Category cannot be moved within the trashed branch');
+    }
+    const moved = moveCategory(child, parentId, finalCategories);
+    finalCategories[finalCategories.indexOf(child)] = moved;
+    return moved;
+  });
+
+  const deletedParent = Object.freeze({ ...category, id, isDeleted: true });
+  return [deletedParent, ...movedChildren];
+}
+
+export function listCategoryDescendants(id, categories) {
+  validateCategoryCollection(categories);
+  const rootId = normalizeCategoryId(id);
+  const childrenByParent = new Map();
+  for (const category of categories) {
+    const siblings = childrenByParent.get(category.parentId) ?? [];
+    siblings.push(category);
+    childrenByParent.set(category.parentId, siblings);
+  }
+
+  const visited = new Set([rootId]);
+  const descendants = [];
+  const pending = [rootId];
+  for (let index = 0; index < pending.length; index += 1) {
+    for (const child of childrenByParent.get(pending[index]) ?? []) {
+      if (visited.has(child.id)) {
+        throw new RangeError('Category hierarchy contains a cycle');
+      }
+      visited.add(child.id);
+      descendants.push(child);
+      pending.push(child.id);
+    }
+  }
+  return descendants;
+}
+
+export function restoreCategory(category, existingCategories) {
+  validateCategoryCollection(existingCategories);
+  const id = normalizeCategoryId(category?.id);
+  const restored = { ...category, id, isDeleted: false };
+  validateUniqueCategoryName(restored, existingCategories);
+  validateCategoryParent(restored, existingCategories);
+  return Object.freeze(restored);
+}
+
+export function previewCategoryMerge(
+  sourceId,
+  destinationId,
+  categories,
+  transactions,
+  resolutions,
+) {
+  return prepareCategoryMerge(sourceId, destinationId, categories, transactions, resolutions)
+    .preview;
+}
+
+export function mergeCategories(plan, categories, transactions) {
+  if (typeof plan.confirmation !== 'string') {
+    throw new RangeError('Category merge has unresolved conflicts');
+  }
+
+  const { preview, source, movedCategories, affected, targetsByType } = prepareCategoryMerge(
+    plan.sourceId,
+    plan.destinationId,
+    categories,
+    transactions,
+    plan.resolutions,
+  );
+
+  if (preview.confirmation !== plan.confirmation) {
+    throw new RangeError('Category merge changed since confirmation');
+  }
+
+  return {
+    source: Object.freeze({ ...source, isDeleted: true }),
+    movedCategories,
+    transactions: affected.map((record) =>
+      Object.freeze({ ...record, categoryId: targetsByType.get(record.type) }),
+    ),
+  };
+}
+
+function prepareCategoryMerge(sourceId, destinationId, categories, transactions, resolutions = {}) {
+  const sourceKey = normalizeCategoryId(sourceId);
+  const destinationKey = normalizeCategoryId(destinationId);
+  if (sourceKey === destinationKey) {
+    throw new RangeError('Merge destination must differ from source');
+  }
+
+  const sourceHierarchy = [...categoryAndAncestors(sourceKey, categories)];
+  const source = sourceHierarchy[0];
+  validateCategoryEditable(source);
+  const descendants = listCategoryDescendants(sourceKey, categories);
+  if (descendants.some(({ id }) => id === destinationKey)) {
+    throw new RangeError('Merge destination cannot be within the source branch');
+  }
+  if (!isCategoryAvailable(destinationKey, categories)) {
+    throw new RangeError('Merge destination is unavailable');
+  }
+  const branchIds = new Set([sourceKey, ...descendants.map(({ id }) => id)]);
+  const categoriesById = new Map(categories.map((category) => [category.id, category]));
+  const targets = new Map();
+  const targetDetails = (id) => {
+    if (id === null) {
+      return [];
+    }
+    if (!targets.has(id)) {
+      targets.set(id, getCategoryPathDetails(id, categories));
+    }
+    return targets.get(id);
+  };
+  const isValidTarget = (id, compatibility) => {
+    const category = categoriesById.get(id);
+    return (
+      !!category && !branchIds.has(id) && canAssignCategory(category, compatibility, categories)
+    );
+  };
+
+  const affected = transactions.filter((record) => record.categoryId === sourceKey);
+  const children = descendants.filter(({ parentId }) => parentId === sourceKey);
+  const activeChildren = children.filter(({ isDeleted }) => isDeleted !== true);
+  const sourceDetails = sourceHierarchy.reverse().map(categoryPathRecord);
+  const sourcePath = mergePath(sourceDetails);
+  const destinationPath = mergePath(targetDetails(destinationKey));
+  const { branches, branchConflicts, movedCategories } = planMergeBranches(
+    activeChildren,
+    categories,
+    destinationKey,
+    sourcePath,
+    resolutions.branches ?? [],
+    isValidTarget,
+    targetDetails,
+  );
+  const { targetsByType, transactionConflicts, entries } = planMergeTransactions(
+    affected,
+    destinationKey,
+    resolutions.transactions ?? [],
+    isValidTarget,
+    targetDetails,
+  );
+  const confirmation =
+    branchConflicts.length || transactionConflicts.length
+      ? null
+      : JSON.stringify([
+          sourceDetails,
+          [...targets].sort(([first], [second]) => first.localeCompare(second)),
+          descendants.map(categoryPathRecord).sort(compareMergeIds),
+          movedCategories.map(categoryPathRecord).sort(compareMergeIds),
+          entries,
+        ]);
+
+  return {
+    preview: {
+      sourceId: sourceKey,
+      destinationId: destinationKey,
+      sourcePath,
+      destinationPath,
+      branches,
+      branchConflicts,
+      transactionConflicts,
+      retainedInTrash: children
+        .filter(({ isDeleted }) => isDeleted === true)
+        .map(({ name }) => `${sourcePath} / ${name}`),
+      transactions: entries,
+      resolutions,
+      confirmation,
+    },
+    source,
+    movedCategories,
+    affected,
+    targetsByType,
+  };
+}
+
+function planMergeBranches(
+  children,
+  categories,
+  destinationId,
+  sourcePath,
+  resolutions,
+  isValidTarget,
+  targetDetails,
+) {
+  const choices = new Map(resolutions.map((choice) => [normalizeCategoryId(choice.id), choice]));
+  const childIds = new Set(children.map(({ id }) => id));
+  if (choices.size !== resolutions.length || [...choices.keys()].some((id) => !childIds.has(id))) {
+    throw new RangeError('Invalid or repeated branch resolution');
+  }
+
+  const branchConflicts = [];
+  const branches = [];
+  const candidates = children.map((child) => {
+    const choice = choices.get(child.id);
+    const parentId = choice?.parentId === undefined ? destinationId : choice.parentId;
+    const reasons = [];
+    let name = child.name;
+    if (choice?.name !== undefined) {
+      try {
+        name = normalizeCategoryName(choice.name);
+      } catch (error) {
+        if (!(error instanceof RangeError)) {
+          throw error;
+        }
+        reasons.push('blankName');
+      }
+    }
+    return {
+      fromPath: `${sourcePath} / ${child.name}`,
+      category: Object.freeze({
+        ...child,
+        name,
+        parentId: parentId === null ? null : normalizeCategoryId(parentId),
+      }),
+      reasons,
+    };
+  });
+  const movedCategories = candidates.map(({ category }) => category);
+  const finalCategories = [...categories.filter(({ id }) => !childIds.has(id)), ...movedCategories];
+  for (const { fromPath, category, reasons } of candidates) {
+    const { id, name, parentId, compatibility } = category;
+    if (parentId !== null && !isValidTarget(parentId, compatibility)) {
+      reasons.push('invalidParent');
+    }
+    if (hasDuplicateCategoryName(category, finalCategories)) {
+      reasons.push('reservedName');
+    }
+    if (reasons.length > 0) {
+      branchConflicts.push({ id, fromPath, compatibility, reasons });
+    } else {
+      branches.push({ fromPath, toPath: mergePath([...targetDetails(parentId), { name }]) });
+    }
+  }
+  return { branches, branchConflicts, movedCategories };
+}
+
+function planMergeTransactions(records, destinationId, resolutions, isValidTarget, targetDetails) {
+  const counts = new Map();
+  for (const { type } of records) {
+    counts.set(type, (counts.get(type) ?? 0) + 1);
+  }
+  const choices = new Map(
+    resolutions.map(({ type, destinationId: id }) => [type, normalizeCategoryId(id)]),
+  );
+  if (
+    choices.size !== resolutions.length ||
+    [...choices.keys()].some((type) => !counts.has(type) || isValidTarget(destinationId, type))
+  ) {
+    throw new RangeError('Invalid or repeated transaction resolution');
+  }
+
+  const targetsByType = new Map();
+  const transactionConflicts = [];
+  for (const [type, count] of counts) {
+    const targetId = choices.get(type) ?? destinationId;
+    if (isValidTarget(targetId, type)) {
+      targetsByType.set(type, targetId);
+    } else {
+      transactionConflicts.push({ type, count });
+    }
+  }
+  const entries = records
+    .map(({ id, description, competenceDate, type }) => {
+      const targetId = targetsByType.get(type);
+      return {
+        id,
+        description,
+        competenceDate,
+        type,
+        destinationId: targetId,
+        destinationPath: targetId ? mergePath(targetDetails(targetId)) : null,
+      };
+    })
+    .sort(compareMergeIds);
+  return { targetsByType, transactionConflicts, entries };
+}
+
+function compareMergeIds(first, second) {
+  return first.id.localeCompare(second.id);
+}
+
+function mergePath(details) {
+  return details.map(({ name }) => name).join(' / ');
+}
+
+export function getCategoryPathDetails(id, categories) {
+  return [...categoryAndAncestors(id, categories)].reverse().map(categoryPathRecord);
+}
+
+function categoryPathRecord({
+  id,
+  name,
+  parentId,
+  compatibility,
+  isActive = true,
+  isDeleted = false,
+}) {
+  return { id, name, parentId, compatibility, isActive, isDeleted };
+}
+
 export function isCategoryAvailable(id, categories) {
   let available = true;
-  for (const { isActive = true } of categoryAndAncestors(id, categories)) {
+  for (const { isActive = true, isDeleted } of categoryAndAncestors(id, categories)) {
     const ownActivation = validateCategoryActivation(isActive);
-    available = available && ownActivation;
+    available = available && ownActivation && isDeleted !== true;
   }
   return available;
 }
@@ -127,6 +488,12 @@ function validateCategoryActivation(isActive) {
   return isActive;
 }
 
+function validateCategoryEditable(category) {
+  if (category?.isDeleted === true) {
+    throw new RangeError('Category is in the trash');
+  }
+}
+
 export function normalizeCategoryId(id) {
   if (typeof id !== 'string') {
     throw new TypeError('Category ID must be a string');
@@ -176,20 +543,27 @@ function validateCategoryParent({ id, parentId, compatibility }, existingCategor
     throw new RangeError('Parent category does not exist');
   }
 
+  if (parent.isDeleted === true) {
+    throw new RangeError('Parent category is in the trash');
+  }
+
   if (parent.compatibility !== 'both' && parent.compatibility !== compatibility) {
     throw new RangeError('Category compatibility exceeds parent compatibility');
   }
 }
 
-function validateUniqueCategoryName({ id, name, parentId }, existingCategories) {
+function hasDuplicateCategoryName({ id, name, parentId }, existingCategories) {
   const nameKey = name.toLowerCase();
-  const hasDuplicateName = existingCategories.some(
+  return existingCategories.some(
     (category) =>
       category.id !== id &&
       category.parentId === parentId &&
       category.name.toLowerCase() === nameKey,
   );
-  if (hasDuplicateName) {
+}
+
+function validateUniqueCategoryName(category, existingCategories) {
+  if (hasDuplicateCategoryName(category, existingCategories)) {
     throw new RangeError('Category name already exists under the same parent');
   }
 }

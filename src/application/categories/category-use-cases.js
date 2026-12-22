@@ -18,3 +18,27 @@ export async function renameCategory(id, name, repository) {
 export async function moveCategory(id, parentId, repository) {
   return repository.move(id, parentId);
 }
+
+export async function trashCategory(id, repository) {
+  return repository.trash(id);
+}
+
+export async function trashCategoryBranch(id, confirmedDescendantIds, repository) {
+  return repository.trashBranch(id, confirmedDescendantIds);
+}
+
+export async function moveChildrenAndTrashCategory(id, destinations, repository) {
+  return repository.moveChildrenAndTrash(id, destinations);
+}
+
+export async function previewCategoryMerge(sourceId, destinationId, repository, resolutions) {
+  return repository.previewMerge(sourceId, destinationId, resolutions);
+}
+
+export async function mergeCategories(plan, repository) {
+  return repository.merge(plan);
+}
+
+export async function restoreCategory(id, repository) {
+  return repository.restore(id);
+}

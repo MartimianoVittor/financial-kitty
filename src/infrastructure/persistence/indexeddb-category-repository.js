@@ -1,14 +1,21 @@
 import {
   createCategory,
+  mergeCategories,
   moveCategory,
+  moveChildrenAndTrashCategory,
   normalizeCategoryId,
+  previewCategoryMerge,
   renameCategory,
+  restoreCategory,
   setCategoryActive,
+  trashCategory,
+  trashCategoryBranch,
 } from '../../domain/categories/category.js';
 import {
   CATEGORY_STORE,
   DATABASE_NAME,
   openDatabase,
+  runCategoryMergeRequests,
   runStoreRequest,
   writeWithCategories,
 } from './indexeddb-database.js';
@@ -40,6 +47,50 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
       );
     },
 
+    async trash(id) {
+      return updateCategory(database, id, trashCategory);
+    },
+
+    async trashBranch(id, confirmedDescendantIds) {
+      return updateCategoryBranch(database, id, (category, categories) =>
+        trashCategoryBranch(category, categories, confirmedDescendantIds),
+      );
+    },
+
+    async moveChildrenAndTrash(id, destinations) {
+      return updateCategoryBranch(database, id, (category, categories) =>
+        moveChildrenAndTrashCategory(category, categories, destinations),
+      );
+    },
+
+    async previewMerge(sourceId, destinationId, resolutions) {
+      return runCategoryMergeRequests(database, 'readonly', (categories, transactions) =>
+        previewCategoryMerge(sourceId, destinationId, categories, transactions, resolutions),
+      );
+    },
+
+    async merge(plan) {
+      return runCategoryMergeRequests(
+        database,
+        'readwrite',
+        (categories, transactions, categoryStore, transactionStore) => {
+          const updates = mergeCategories(plan, categories, transactions);
+          categoryStore.put(updates.source);
+          for (const category of updates.movedCategories) {
+            categoryStore.put(category);
+          }
+          for (const record of updates.transactions) {
+            transactionStore.put(record);
+          }
+          return updates.source;
+        },
+      );
+    },
+
+    async restore(id) {
+      return updateCategory(database, id, restoreCategory);
+    },
+
     async list() {
       const categories = await runStoreRequest(database, CATEGORY_STORE, 'readonly', (store) =>
         store.getAll(),
@@ -56,13 +107,28 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
 function updateCategory(database, id, update) {
   const key = normalizeCategoryId(id);
   return writeWithCategories(database, CATEGORY_STORE, (store, categories) => {
-    const category = categories.find((candidate) => candidate.id === key);
-    if (!category) {
-      throw new RangeError('Category does not exist');
-    }
-
+    const category = findCategory(key, categories);
     const updatedCategory = update(category, categories);
     store.put(updatedCategory);
     return updatedCategory;
   });
+}
+
+function updateCategoryBranch(database, id, update) {
+  const key = normalizeCategoryId(id);
+  return writeWithCategories(database, CATEGORY_STORE, (store, categories) => {
+    const updates = update(findCategory(key, categories), categories);
+    for (const record of updates) {
+      store.put(record);
+    }
+    return updates[0];
+  });
+}
+
+function findCategory(id, categories) {
+  const category = categories.find((candidate) => candidate.id === id);
+  if (!category) {
+    throw new RangeError('Category does not exist');
+  }
+  return category;
 }

@@ -14,6 +14,232 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('revalidates a merge across connections and rolls back both stores on write failure', async ({
+  page,
+}) => {
+  const result = await page.evaluate(async (example) => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const { openTransactionRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-transaction-repository.js');
+    const databaseName = 'category-merge-atomicity';
+    const categories = await openCategoryRepository(databaseName);
+    const categoryEditor = await openCategoryRepository(databaseName);
+    const transactions = await openTransactionRepository(databaseName);
+    const addCategory = (name, parentId = null) =>
+      categories.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        compatibility: 'expense',
+        parentId,
+      });
+    const snapshot = async () => ({
+      categories: await categories.list(),
+      transactions: await transactions.list(),
+    });
+    const attemptMerge = (plan) =>
+      categories.merge(plan).then(
+        () => null,
+        (error) => error.message,
+      );
+
+    try {
+      const source = await addCategory('Internet');
+      const destination = await addCategory('Serviços');
+      const child = await addCategory('Cabo', source.id);
+      const reserved = await addCategory('Fibra', destination.id);
+      await categories.trash(reserved.id);
+      await transactions.insert({ ...example, categoryId: source.id });
+      await transactions.insert({
+        ...example,
+        id: globalThis.crypto.randomUUID(),
+        categoryId: child.id,
+      });
+      const beforeInsert = await categories.previewMerge(source.id, destination.id);
+      await transactions.insert({
+        ...example,
+        id: globalThis.crypto.randomUUID(),
+        description: 'Lançamento de outra conexão',
+        categoryId: source.id,
+      });
+      const before = await snapshot();
+      const staleError = await attemptMerge(beforeInsert);
+      const afterStale = await snapshot();
+
+      const beforeRename = await categories.previewMerge(source.id, destination.id);
+      await categoryEditor.rename(child.id, 'Fibra');
+      const afterRename = await snapshot();
+      const hierarchyError = await attemptMerge(beforeRename);
+      const afterHierarchyStale = await snapshot();
+
+      const draft = await categories.previewMerge(source.id, destination.id);
+      const unresolvedError = await attemptMerge(draft);
+      const afterUnresolved = await snapshot();
+      const plan = await categories.previewMerge(source.id, destination.id, {
+        branches: [{ id: child.id, name: 'Fibra residencial' }],
+      });
+      const storePrototype = globalThis.IDBObjectStore.prototype;
+      const originalPut = storePrototype.put;
+      let writeError;
+      try {
+        storePrototype.put = function (record) {
+          if (this.name === 'transactions') {
+            return this.add(record);
+          }
+          return originalPut.call(this, record);
+        };
+        writeError = await attemptMerge(plan);
+      } finally {
+        storePrototype.put = originalPut;
+      }
+      const afterFailure = await snapshot();
+      await categories.merge(plan);
+      return {
+        source,
+        destination,
+        child,
+        before,
+        staleError,
+        afterStale,
+        afterRename,
+        hierarchyError,
+        afterHierarchyStale,
+        unresolvedError,
+        afterUnresolved,
+        writeError,
+        afterFailure,
+        merged: await snapshot(),
+      };
+    } finally {
+      transactions.close();
+      categoryEditor.close();
+      categories.close();
+    }
+  }, legacyTransaction);
+
+  expect(result.staleError).toBe('Category merge changed since confirmation');
+  expect(result.afterStale).toEqual(result.before);
+  expect(result.hierarchyError).toBe('Category merge changed since confirmation');
+  expect(result.afterHierarchyStale).toEqual(result.afterRename);
+  expect(result.unresolvedError).toBe('Category merge has unresolved conflicts');
+  expect(result.afterUnresolved).toEqual(result.afterRename);
+  expect(result.writeError).toBeTruthy();
+  expect(result.afterFailure).toEqual(result.afterRename);
+  expect(result.merged.categories).toEqual(
+    result.afterRename.categories.map((category) => {
+      if (category.id === result.source.id) {
+        return { ...category, isDeleted: true };
+      }
+      if (category.id === result.child.id) {
+        return { ...category, parentId: result.destination.id, name: 'Fibra residencial' };
+      }
+      return category;
+    }),
+  );
+  expect(result.merged.transactions).toEqual(
+    result.afterRename.transactions.map((transaction) =>
+      transaction.categoryId === result.source.id
+        ? { ...transaction, categoryId: result.destination.id }
+        : transaction,
+    ),
+  );
+});
+
+test('rejects a stale branch confirmation across IndexedDB connections', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const databaseName = 'categories-stale-trash-test';
+    const first = await openCategoryRepository(databaseName);
+    const second = await openCategoryRepository(databaseName);
+    try {
+      const parent = await first.insert({
+        id: globalThis.crypto.randomUUID(),
+        name: 'Casa',
+        compatibility: 'expense',
+      });
+      const child = await first.insert({
+        id: globalThis.crypto.randomUUID(),
+        name: 'Internet',
+        compatibility: 'expense',
+        parentId: parent.id,
+      });
+      await second.insert({
+        id: globalThis.crypto.randomUUID(),
+        name: 'Energia',
+        compatibility: 'expense',
+        parentId: parent.id,
+      });
+      let error;
+      try {
+        await first.trashBranch(parent.id, [child.id]);
+      } catch (failure) {
+        error = failure.message;
+      }
+      const categories = await second.list();
+      return {
+        error,
+        deletedCount: categories.filter((category) => category.isDeleted === true).length,
+        names: categories.map((category) => category.name).sort(),
+      };
+    } finally {
+      second.close();
+      first.close();
+    }
+  });
+  expect(result).toEqual({
+    error: 'Category branch changed since confirmation',
+    deletedCount: 0,
+    names: ['Casa', 'Energia', 'Internet'],
+  });
+});
+
+test('keeps the whole hierarchy unchanged if an assisted move conflicts', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const databaseName = 'categories-assisted-move-rollback-test';
+    const repository = await openCategoryRepository(databaseName);
+    const add = (name, parentId = null) =>
+      repository.insert({
+        id: globalThis.crypto.randomUUID(),
+        name,
+        parentId,
+        compatibility: 'expense',
+      });
+    let before;
+    let message;
+
+    try {
+      const home = await add('Casa');
+      const work = await add('Trabalho');
+      const internet = await add('Internet', home.id);
+      const power = await add('Energia', home.id);
+      await add('Energia', work.id);
+      before = await repository.list();
+      try {
+        await repository.moveChildrenAndTrash(home.id, [
+          { id: internet.id, parentId: null },
+          { id: power.id, parentId: work.id },
+        ]);
+      } catch (error) {
+        message = error.message;
+      }
+    } finally {
+      repository.close();
+    }
+
+    const reopened = await openCategoryRepository(databaseName);
+    try {
+      return { message, before, after: await reopened.list() };
+    } finally {
+      reopened.close();
+    }
+  });
+  expect(result.message).toBe('Category name already exists under the same parent');
+  expect(result.after).toEqual(result.before);
+});
+
 test('migrates an existing version 1 database and preserves its transactions', async ({ page }) => {
   const result = await page.evaluate(async (transaction) => {
     const databaseName = 'categories-migration-test';

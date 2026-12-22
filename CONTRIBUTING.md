@@ -34,14 +34,10 @@ Os nomes de ramificação devem refletir seu objetivo, como `feat/`, `fix/`, `re
 
 ## Validação de mudanças
 
-Antes de preparar um commit, execute as verificações aplicáveis. Para uma validação integrada:
+Antes de preparar um commit, execute `npm run check` para verificar formatação, lint, Vitest e build. Para validar alterações de interface ou persistência no navegador, execute também a suíte Playwright.
 
 ```sh
-npm run format
-npm run format:check
-npm run lint
-npm test
-npm run build
+npm run check
 npm run test:e2e
 ```
 

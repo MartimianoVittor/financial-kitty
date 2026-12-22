@@ -1,6 +1,16 @@
+import { BASIC_CATEGORY_TEMPLATE } from '../../domain/categories/category-template.js';
+
 export async function registerCategory(input, repository) {
   const id = globalThis.crypto.randomUUID();
   return repository.insert({ ...input, id });
+}
+
+export async function applyBasicCategoryTemplate(repository) {
+  const inputs = BASIC_CATEGORY_TEMPLATE.map((category) => ({
+    ...category,
+    id: globalThis.crypto.randomUUID(),
+  }));
+  return repository.initialize(inputs);
 }
 
 export async function listCategories(repository) {

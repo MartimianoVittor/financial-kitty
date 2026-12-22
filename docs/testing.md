@@ -68,6 +68,7 @@ npx playwright install --with-deps chromium firefox webkit
 
 | Comando                      | Finalidade                                 |
 | ---------------------------- | ------------------------------------------ |
+| `npm run check`              | Verificar formatação, lint, Vitest e build |
 | `npm run lint`               | Analisar o código                          |
 | `npm run lint:fix`           | Corrigir problemas automatizáveis          |
 | `npm run format`             | Aplicar a formatação                       |
@@ -82,12 +83,15 @@ npx playwright install --with-deps chromium firefox webkit
 | `npm run build`              | Gerar os arquivos de produção              |
 | `npm run preview`            | Visualizar localmente o build gerado       |
 
+Durante um ajuste, use `npm test -- tests/unit/domain/categories/category-merge.test.js` para rodar apenas os casos de mesclagem. Para verificar um fluxo na interface em um navegador, use `npm run test:e2e -- --project=chromium`. A suíte completa de navegador roda com `npm run test:e2e` nos cinco perfis.
+
 ## Testes existentes
 
 - Vitest cobre criação, comparação, soma, subtração, parsing e arredondamento monetário, incluindo erros, limites e imutabilidade. O teste aritmético de diagnóstico do ambiente continua presente. [Domínio monetário](domain.md)
 - A suíte do domínio também cobre datas de calendário, ordenação, limites de períodos, data de referência por fuso e situação de prazo. Os testes de fuso usam instantes fixos para verificar a virada do dia entre localidades. [Datas, períodos e prazos](dates.md)
 - Vitest também cobre a validação de transações, a criação de IDs locais e os casos de uso de cadastro e ordenação.
 - Os testes de categorias verificam unicidade de nomes, hierarquia, compatibilidade, disponibilidade herdada e os casos de uso de cadastro e listagem.
+- Os testes de mesclagem em `category-merge.test.js` cobrem a prévia, conflitos de destino, preservação de vínculos e rejeição de confirmação desatualizada.
 - Playwright cobre carregamento da página, cadastro com descrição sugerida ou digitada, rejeição de valores com precisão excessiva e persistência após recarregar. Os testes de repositório verificam reabertura do IndexedDB, IDs duplicados e inserções concorrentes de um mesmo ID.
 - Playwright também verifica a migração da base da versão 1 para a 2, a concorrência no cadastro de nomes equivalentes, o cadastro de categorias na interface e a classificação opcional de lançamentos. O repositório de lançamentos exercita a rejeição de vínculos inválidos e a preservação de uma classificação existente após a desativação da superior.
 
@@ -122,6 +126,8 @@ O workflow `.github/workflows/ci.yml` executa o job `Code Quality and Tests` em 
 O job instala as dependências com `npm ci`, verifica formatação e análise estática, executa Vitest, gera o build, instala os navegadores e executa Playwright. Não há publicação automática em produção.
 
 ## Diagnóstico e privacidade
+
+Quando o passo de testes de ponta a ponta falha no GitHub Actions, a execução disponibiliza o artefato `playwright-failure-<tentativa>` em **Artifacts** durante sete dias. Ele contém o relatório HTML de `playwright-report/` e os traces e capturas disponíveis em `test-results/`. Abra `playwright-report/index.html` após extrair o artefato.
 
 O Playwright gera relatórios HTML e preserva traces e capturas em caso de falha. Esses arquivos não devem ser versionados. Não inclua dados financeiros reais, tokens, credenciais ou estados de autenticação nos testes. Use exclusivamente dados fictícios e ambientes de teste separados dos ambientes de produção.
 

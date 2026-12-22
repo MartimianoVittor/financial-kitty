@@ -6,7 +6,7 @@ O Financial Kitty é projetado como uma aplicação web modular de gestão finan
 
 ## Estado atual
 
-A implementação atual permite cadastrar e listar receitas, despesas e categorias hierárquicas no IndexedDB. Cada lançamento pode ter uma categoria principal. O domínio cobre operações monetárias em BRL, datas, períodos, situações de prazo e regras de categorias. A arquitetura planejada inclui autenticação, sincronização e instalação como PWA.
+A implementação atual usa IndexedDB para armazenar receitas, despesas e categorias hierárquicas. O gerenciamento local inclui ativação, reorganização, lixeira, restauração e mesclagem de categorias. Cada lançamento pode ter sua categoria principal alterada no histórico. O domínio cobre operações monetárias em BRL, datas, períodos e situações de prazo. A arquitetura planejada inclui autenticação, sincronização e instalação como PWA.
 
 Tecnologias em uso: HTML, CSS, JavaScript com ES Modules, Vite, Node.js e npm para desenvolvimento. As ferramentas de qualidade estão descritas em [Testes](testing.md).
 
@@ -22,6 +22,7 @@ src/
 │       └── transaction-use-cases.js
 ├── domain/
 │   ├── categories/
+│   │   ├── category-merge.js
 │   │   └── category.js
 │   ├── dates/
 │   │   ├── calendar-date.js
@@ -41,8 +42,10 @@ src/
 └── presentation/
     ├── app.js
     ├── categories.js
-    └── styles/
-        └── main.css
+    ├── category-merge-dialog.js
+    ├── styles/
+    │   └── main.css
+    └── transaction-category-dialog.js
 ```
 
 O documento `index.html` define os formulários e as listas, carrega a folha de estilos e inicializa `src/main.js`. O ponto de entrada conecta a apresentação aos casos de uso, ao parser monetário e aos repositórios. O formulário de lançamento usa a hierarquia de categorias para mostrar as opções compatíveis e disponíveis.
@@ -50,6 +53,8 @@ O documento `index.html` define os formulários e as listas, carrega a folha de 
 O caso de uso de cadastro cria uma transação local e aguarda a gravação no IndexedDB. O de listagem lê o repositório e ordena as transações por competência decrescente, preservando a ordem retornada em caso de empate.
 
 O cadastro de categoria gera um UUID v4 local e aguarda a gravação. A apresentação ordena pelo nome as categorias que têm a mesma superior. O domínio valida unicidade no nível da categoria, compatibilidade com a superior e disponibilidade herdada.
+
+`src/domain/categories/category-merge.js` calcula a prévia da mesclagem e as mudanças nos vínculos usando as regras de categoria de `category.js`. O repositório revalida a confirmação e aplica os resultados na mesma transação do IndexedDB.
 
 `src/domain/money/money.js` concentra as operações monetárias e funciona independentemente da apresentação e do armazenamento. [Domínio monetário](domain.md)
 

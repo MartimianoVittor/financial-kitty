@@ -14,6 +14,65 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('applies the basic category template once and rolls back the whole batch on write failure', async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { applyBasicCategoryTemplate } =
+      await import('/src/application/categories/category-use-cases.js');
+    const { openCategoryRepository } =
+      await import('/src/infrastructure/persistence/indexeddb-category-repository.js');
+    const first = await openCategoryRepository('category-template-atomicity');
+    const second = await openCategoryRepository('category-template-atomicity');
+
+    try {
+      const store = globalThis.IDBObjectStore.prototype;
+      const originalAdd = store.add;
+      let firstRecord;
+      let writeError;
+      try {
+        store.add = function (record) {
+          firstRecord ??= record;
+          return originalAdd.call(this, firstRecord);
+        };
+        await applyBasicCategoryTemplate(first);
+      } catch (error) {
+        writeError = error.name;
+      } finally {
+        store.add = originalAdd;
+      }
+      const afterFailure = await second.list();
+      const results = await Promise.allSettled([
+        applyBasicCategoryTemplate(first),
+        applyBasicCategoryTemplate(second),
+      ]);
+      return {
+        writeError,
+        afterFailure,
+        applied: results.filter(({ status }) => status === 'fulfilled').length,
+        rejected: results
+          .filter(({ status }) => status === 'rejected')
+          .map(({ reason }) => reason.message),
+        stored: await first.list(),
+      };
+    } finally {
+      first.close();
+      second.close();
+    }
+  });
+
+  expect(result.writeError).toBe('ConstraintError');
+  expect(result.afterFailure).toEqual([]);
+  expect(result.applied).toBe(1);
+  expect(result.rejected).toEqual(['Category store is not empty']);
+  expect(result.stored.map(({ name }) => name).sort()).toEqual([
+    'Alimentação',
+    'Moradia',
+    'Receitas',
+    'Transporte',
+  ]);
+});
+
 test('revalidates a merge across connections and rolls back both stores on write failure', async ({
   page,
 }) => {

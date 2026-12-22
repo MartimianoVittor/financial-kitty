@@ -1,5 +1,41 @@
 import { test, expect } from '@playwright/test';
 
+test('previews and optionally applies the basic category template', async ({ page }) => {
+  await page.goto('/');
+
+  const section = page.getByRole('region', { name: 'Categorias', exact: true });
+  const list = section.getByRole('list', { name: 'Categorias cadastradas' });
+  const trigger = section.getByRole('button', { name: 'Ver modelo Básico' });
+  const dialog = page.getByRole('dialog', { name: 'Modelo Básico' });
+  const preview = dialog.getByRole('list', { name: 'Categorias do modelo' });
+
+  await trigger.click();
+  await expect(preview.getByRole('listitem')).toHaveText([
+    'Moradia',
+    'Alimentação',
+    'Transporte',
+    'Receitas',
+  ]);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(list.getByRole('listitem')).toHaveCount(0);
+
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Aplicar modelo' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(trigger).toBeHidden();
+  await expect(section.getByText('Modelo Básico aplicado.', { exact: true })).toBeVisible();
+
+  const transactionPicker = page.getByLabel('Categoria principal', { exact: true });
+  await expect(transactionPicker.getByRole('option', { name: 'Moradia' })).toHaveCount(1);
+  await expect(transactionPicker.getByRole('option', { name: 'Receitas' })).toHaveCount(0);
+  await page.reload();
+  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(trigger).toBeHidden();
+  await expect(section.getByRole('button', { name: 'Renomear Moradia' })).toBeEnabled();
+});
+
 test('changes or clears one transaction category from the history and refreshes a stale choice', async ({
   page,
 }) => {

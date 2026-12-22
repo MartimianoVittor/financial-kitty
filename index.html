@@ -195,6 +195,15 @@
               <button id="category-retry" class="secondary-button" type="button" hidden>
                 Tentar carregar novamente
               </button>
+              <button
+                id="category-template-open"
+                class="secondary-button"
+                type="button"
+                aria-haspopup="dialog"
+                hidden
+              >
+                Ver modelo Básico
+              </button>
               <ul
                 id="category-list"
                 class="category-list"
@@ -208,6 +217,27 @@
             </div>
           </div>
 
+          <dialog
+            id="category-template-dialog"
+            class="category-dialog"
+            aria-labelledby="category-template-title"
+          >
+            <h3 id="category-template-title">Modelo Básico</h3>
+            <form id="category-template-form">
+              <fieldset id="category-template-fields">
+                <ul id="category-template-list" aria-label="Categorias do modelo"></ul>
+                <div class="category-actions">
+                  <button id="category-template-apply" class="primary-button" type="submit">
+                    Aplicar modelo
+                  </button>
+                  <button id="category-template-cancel" class="secondary-button" type="button">
+                    Cancelar
+                  </button>
+                </div>
+              </fieldset>
+              <p id="category-template-status" class="feedback" role="status"></p>
+            </form>
+          </dialog>
           <dialog
             id="category-edit-dialog"
             class="category-dialog"

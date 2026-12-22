@@ -1,10 +1,10 @@
+import { mergeCategories, previewCategoryMerge } from '../../domain/categories/category-merge.js';
+import { createInitialCategories } from '../../domain/categories/category-template.js';
 import {
   createCategory,
-  mergeCategories,
   moveCategory,
   moveChildrenAndTrashCategory,
   normalizeCategoryId,
-  previewCategoryMerge,
   renameCategory,
   restoreCategory,
   setCategoryActive,
@@ -28,6 +28,16 @@ export async function openCategoryRepository(databaseName = DATABASE_NAME) {
         const category = createCategory(input, categories);
         store.add(category);
         return category;
+      });
+    },
+
+    async initialize(inputs) {
+      return writeWithCategories(database, CATEGORY_STORE, (store, categories) => {
+        const created = createInitialCategories(inputs, categories);
+        for (const category of created) {
+          store.add(category);
+        }
+        return created;
       });
     },
 

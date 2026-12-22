@@ -1,4 +1,5 @@
 import {
+  applyBasicCategoryTemplate,
   changeCategoryActivation,
   listCategories,
   mergeCategories,
@@ -62,6 +63,7 @@ const { updateTransactionCategories, refreshTransactions } = renderApp(root, {
 });
 
 renderCategories(root.querySelector('#categories'), {
+  applyBasicCategoryTemplate: async () => applyBasicCategoryTemplate(await getCategoryRepository()),
   registerCategory: async (input) => registerCategory(input, await getCategoryRepository()),
   listCategories: async () => listCategories(await getCategoryRepository()),
   changeCategoryActivation: async (id, isActive) =>

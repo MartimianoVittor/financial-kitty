@@ -1,5 +1,6 @@
 import { isCategoryAvailable, listCategoryDescendants } from '../domain/categories/category.js';
 import { renderCategoryMergeDialog } from './category-merge-dialog.js';
+import { renderCategoryTemplateDialog } from './category-template-dialog.js';
 
 const COMPATIBILITY_LABELS = {
   income: 'Receitas',
@@ -50,6 +51,7 @@ const TRASH_ERROR_MESSAGES = new Map([
 export function renderCategories(
   section,
   {
+    applyBasicCategoryTemplate,
     registerCategory,
     listCategories,
     changeCategoryActivation,
@@ -75,6 +77,7 @@ export function renderCategories(
   const listStatus = section.querySelector('#category-list-status');
   const actionStatus = section.querySelector('#category-action-status');
   const retry = section.querySelector('#category-retry');
+  const templateButton = section.querySelector('#category-template-open');
   const editDialog = section.querySelector('#category-edit-dialog');
   const editTitle = section.querySelector('#category-edit-title');
   const editForm = section.querySelector('#category-edit-form');
@@ -98,6 +101,20 @@ export function renderCategories(
   let editingAction;
   let hierarchy = [];
   let confirmedDescendantIds;
+
+  renderCategoryTemplateDialog(section, {
+    applyTemplate: applyBasicCategoryTemplate,
+    onApplied: async () => {
+      actionStatus.classList.remove('feedback-error');
+      actionStatus.textContent = 'Modelo Básico aplicado.';
+      await loadCategories();
+    },
+    onUnavailable: loadCategories,
+    onDismissed: () =>
+      (templateButton.hidden ? form.elements.namedItem('name') : templateButton).focus({
+        preventScroll: true,
+      }),
+  });
 
   const openMergeDialog = renderCategoryMergeDialog(section, {
     previewCategoryMerge,
@@ -137,6 +154,7 @@ export function renderCategories(
 
   function setBusy(busy) {
     fields.disabled = busy;
+    templateButton.disabled = busy;
     for (const button of section.querySelectorAll('button[data-category-id]')) {
       button.disabled = busy;
     }
@@ -324,10 +342,12 @@ export function renderCategories(
     try {
       const categories = await listCategories();
       hierarchy = updateCategoryViews(categories, list, parentSelect, trashList);
+      templateButton.hidden = categories.length !== 0;
       trash.hidden = trashList.childElementCount === 0;
       onCategoriesLoaded(hierarchy);
       listStatus.textContent = list.childElementCount === 0 ? 'Nenhuma categoria cadastrada.' : '';
     } catch {
+      templateButton.hidden = true;
       listStatus.textContent = 'Não foi possível carregar as categorias.';
       retry.hidden = false;
     }

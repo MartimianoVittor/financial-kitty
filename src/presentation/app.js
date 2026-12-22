@@ -1,4 +1,5 @@
 import { canAssignCategory, CategoryAssignmentError } from '../domain/categories/category.js';
+import { renderTransactionCategoryDialog } from './transaction-category-dialog.js';
 
 const DESCRIPTION_SUGGESTIONS = {
   expense: ['Aluguel', 'Conta de luz', 'Supermercado', 'Transporte'],
@@ -7,11 +8,21 @@ const DESCRIPTION_SUGGESTIONS = {
 
 const integerFormatter = new Intl.NumberFormat('pt-BR');
 
-export function renderApp(root, { parseAmount, registerTransaction, listTransactions }) {
+export function renderApp(
+  root,
+  {
+    parseAmount,
+    registerTransaction,
+    listTransactions,
+    previewTransactionReclassification,
+    reclassifyTransaction,
+  },
+) {
   const form = root.querySelector('#transaction-form');
   const fields = root.querySelector('#transaction-fields');
   const type = root.querySelector('#transaction-type');
   const categorySelect = root.querySelector('#transaction-category');
+  const categoryStatus = root.querySelector('#transaction-category-status');
   const description = root.querySelector('#transaction-description');
   const suggestions = root.querySelector('#description-suggestions');
   const amount = root.querySelector('#transaction-amount');
@@ -22,9 +33,32 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   const listStatus = root.querySelector('#list-status');
   const retryList = root.querySelector('#retry-list');
   const list = root.querySelector('#transaction-list');
+  const changeStatus = root.querySelector('#transaction-category-change-status');
   let transactions = [];
   let categoryHierarchy = [];
   let categoryPaths = new Map();
+  let transactionLoadId = 0;
+
+  const openReclassification = renderTransactionCategoryDialog(root, {
+    previewTransactionReclassification,
+    reclassifyTransaction,
+    onSaved: async ({ categoryId, path }) => {
+      if (categoryId !== null) {
+        categoryPaths.set(categoryId, path);
+      }
+      await refreshTransactions();
+      changeStatus.textContent = 'Categoria do lançamento atualizada.';
+    },
+    onDismissed: (id) =>
+      list.querySelector(`button[data-transaction-id="${id}"]`)?.focus({ preventScroll: true }),
+  });
+  list.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-transaction-id]');
+    if (button) {
+      changeStatus.textContent = '';
+      openReclassification(button.dataset.transactionId);
+    }
+  });
 
   function showSuggestions() {
     const buttons = DESCRIPTION_SUGGESTIONS[type.value].map((suggestion) => {
@@ -55,12 +89,15 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
     categorySelect.value = selectedCategory;
     if (categorySelect.selectedIndex === -1) {
       categorySelect.value = '';
+      return true;
     }
+    return false;
   }
 
   function refreshTypeFields() {
     showSuggestions();
     showCategoryOptions();
+    categoryStatus.textContent = '';
   }
 
   function showTransactions() {
@@ -72,14 +109,22 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   }
 
   async function refreshTransactions() {
+    const loadId = ++transactionLoadId;
     retryList.hidden = true;
     listStatus.textContent = 'Carregando lançamentos…';
 
     try {
-      transactions = await listTransactions();
+      const loaded = await listTransactions();
+      if (loadId !== transactionLoadId) {
+        return;
+      }
+      transactions = loaded;
       showTransactions();
       listStatus.textContent = transactions.length === 0 ? 'Nenhum lançamento cadastrado.' : '';
     } catch {
+      if (loadId !== transactionLoadId) {
+        return;
+      }
       listStatus.textContent = 'Não foi possível carregar os lançamentos.';
       retryList.hidden = false;
     }
@@ -92,6 +137,9 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   }
 
   type.addEventListener('change', refreshTypeFields);
+  categorySelect.addEventListener('change', () => {
+    categoryStatus.textContent = '';
+  });
   retryList.addEventListener('click', () => {
     if (!fields.disabled) {
       void loadTransactions();
@@ -173,12 +221,21 @@ export function renderApp(root, { parseAmount, registerTransaction, listTransact
   refreshTypeFields();
   void loadTransactions();
 
-  return (hierarchy) => {
+  function updateTransactionCategories(hierarchy) {
     categoryHierarchy = hierarchy;
-    categoryPaths = new Map(hierarchy.map(({ category, path }) => [category.id, path]));
-    showCategoryOptions();
+    categoryPaths = new Map(
+      hierarchy.map(({ category, path }) => [
+        category.id,
+        category.isDeleted === true ? `${path} (na lixeira)` : path,
+      ]),
+    );
+    if (showCategoryOptions()) {
+      categoryStatus.textContent = 'A categoria selecionada ficou indisponível.';
+    }
     showTransactions();
-  };
+  }
+
+  return { updateTransactionCategories, refreshTransactions };
 }
 
 function renderTransaction(transaction, categoryPath) {
@@ -189,6 +246,7 @@ function renderTransaction(transaction, categoryPath) {
   const name = document.createElement('h3');
   const details = document.createElement('p');
   const amount = document.createElement('strong');
+  const reclassify = document.createElement('button');
   const isIncome = transaction.type === 'income';
   const facts = [
     isIncome ? 'Receita' : 'Despesa',
@@ -212,7 +270,14 @@ function renderTransaction(transaction, categoryPath) {
   amount.className = isIncome ? 'transaction-amount income' : 'transaction-amount';
   amount.textContent = `${isIncome ? '+' : '−'} ${formatAmount(transaction.originalAmount.amountMinor)}`;
 
-  content.append(name, details);
+  reclassify.type = 'button';
+  reclassify.className = 'secondary-button';
+  reclassify.textContent = 'Alterar categoria';
+  reclassify.setAttribute('aria-label', `Alterar categoria de ${transaction.description}`);
+  reclassify.setAttribute('aria-haspopup', 'dialog');
+  reclassify.dataset.transactionId = transaction.id;
+
+  content.append(name, details, reclassify);
   entry.append(content, amount);
   return entry;
 }

@@ -62,3 +62,40 @@ export function writeWithCategories(database, storeName, writeRecord) {
     };
   });
 }
+
+export function runCategoryMergeRequests(database, mode, processRecords) {
+  return runCategoryTransactionRequests(database, mode, (store) => store.getAll(), processRecords);
+}
+
+export function runCategoryTransactionRequests(database, mode, readTransactions, processRecords) {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([CATEGORY_STORE, TRANSACTION_STORE], mode);
+    const categoryStore = transaction.objectStore(CATEGORY_STORE);
+    const transactionStore = transaction.objectStore(TRANSACTION_STORE);
+    const categories = categoryStore.getAll();
+    const transactions = readTransactions(transactionStore);
+    let result;
+    let processingError;
+
+    // IndexedDB processes the requests in order, so both snapshots are ready here.
+    transactions.onsuccess = () => {
+      try {
+        result = processRecords(
+          categories.result,
+          transactions.result,
+          categoryStore,
+          transactionStore,
+        );
+      } catch (error) {
+        processingError = error;
+        transaction.abort();
+      }
+    };
+    transaction.oncomplete = () => resolve(result);
+    transaction.onabort = () => {
+      reject(
+        processingError ?? transaction.error ?? new Error('IndexedDB transaction was aborted'),
+      );
+    };
+  });
+}

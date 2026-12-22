@@ -14,3 +14,11 @@ export async function listTransactions(repository) {
     compareCalendarDates(second.competenceDate, first.competenceDate),
   );
 }
+
+export async function previewTransactionReclassification(id, repository) {
+  return repository.previewReclassification(id);
+}
+
+export async function reclassifyTransaction(plan, repository) {
+  return repository.reclassify(plan);
+}

@@ -32,9 +32,18 @@
 
               <div class="field">
                 <label for="transaction-category">Categoria principal</label>
-                <select id="transaction-category" name="categoryId">
+                <select
+                  id="transaction-category"
+                  name="categoryId"
+                  aria-describedby="transaction-category-status"
+                >
                   <option value="">Sem categoria</option>
                 </select>
+                <p
+                  id="transaction-category-status"
+                  class="feedback category-selection-status"
+                  role="status"
+                ></p>
               </div>
 
               <div class="field">
@@ -105,6 +114,42 @@
             role="list"
             aria-label="Lançamentos cadastrados"
           ></ul>
+          <p id="transaction-category-change-status" class="feedback" role="status"></p>
+          <dialog
+            id="transaction-category-dialog"
+            class="category-dialog"
+            aria-labelledby="transaction-category-dialog-title"
+          >
+            <h3 id="transaction-category-dialog-title">Alterar categoria</h3>
+            <form id="transaction-category-change-form">
+              <fieldset id="transaction-category-change-fields">
+                <p id="transaction-category-change-entry"></p>
+                <p id="transaction-current-category"></p>
+                <div class="field">
+                  <label for="transaction-new-category">Nova categoria</label>
+                  <select id="transaction-new-category"></select>
+                </div>
+                <div class="category-actions">
+                  <button
+                    id="transaction-category-change-submit"
+                    class="primary-button"
+                    type="submit"
+                    disabled
+                  >
+                    Salvar categoria
+                  </button>
+                  <button
+                    id="transaction-category-change-cancel"
+                    class="secondary-button"
+                    type="button"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </fieldset>
+              <p id="transaction-category-change-error" class="feedback" role="status"></p>
+            </form>
+          </dialog>
         </section>
 
         <section
@@ -146,6 +191,7 @@
               <p id="category-list-status" class="list-status" role="status">
                 Carregando categorias…
               </p>
+              <p id="category-action-status" class="feedback" role="status"></p>
               <button id="category-retry" class="secondary-button" type="button" hidden>
                 Tentar carregar novamente
               </button>
@@ -155,8 +201,116 @@
                 role="list"
                 aria-label="Categorias cadastradas"
               ></ul>
+              <section id="category-trash" aria-labelledby="category-trash-title" hidden>
+                <h3 id="category-trash-title">Lixeira de categorias</h3>
+                <ul id="category-trash-list" class="category-list" role="list"></ul>
+              </section>
             </div>
           </div>
+
+          <dialog
+            id="category-edit-dialog"
+            class="category-dialog"
+            aria-labelledby="category-edit-title"
+          >
+            <h3 id="category-edit-title">Renomear categoria</h3>
+            <form id="category-edit-form">
+              <fieldset id="category-edit-fields">
+                <div id="category-edit-name-field" class="field">
+                  <label for="category-rename-name">Novo nome</label>
+                  <input id="category-rename-name" name="name" type="text" required />
+                </div>
+                <div id="category-edit-parent-field" class="field" hidden>
+                  <label for="category-move-parent">Mover para</label>
+                  <select
+                    id="category-move-parent"
+                    name="parentId"
+                    aria-describedby="category-move-warning"
+                  >
+                    <option value="">Sem categoria superior (raiz)</option>
+                  </select>
+                  <p id="category-move-warning" class="feedback" role="status"></p>
+                </div>
+                <p id="category-trash-warning" hidden></p>
+                <div id="category-trash-mode-field" class="field" hidden>
+                  <label for="category-trash-mode">O que fazer com as subcategorias?</label>
+                  <select id="category-trash-mode" disabled>
+                    <option value="branch">Enviar ramo à lixeira</option>
+                    <option value="move">Mover subcategorias</option>
+                  </select>
+                </div>
+                <div id="category-trash-preview" hidden>
+                  <p id="category-trash-preview-title">Categorias que vão para a lixeira</p>
+                  <ul
+                    id="category-trash-preview-list"
+                    aria-labelledby="category-trash-preview-title"
+                  ></ul>
+                </div>
+                <fieldset id="category-trash-destinations" hidden disabled>
+                  <legend>Destinos das subcategorias</legend>
+                  <p>Cada subcategoria leva seus descendentes.</p>
+                  <div id="category-trash-destination-fields"></div>
+                </fieldset>
+                <div class="category-actions">
+                  <button id="category-edit-submit" class="primary-button" type="submit">
+                    Salvar nome
+                  </button>
+                  <button id="category-edit-cancel" class="secondary-button" type="button">
+                    Cancelar
+                  </button>
+                </div>
+              </fieldset>
+              <p id="category-edit-status" class="feedback" role="status"></p>
+            </form>
+          </dialog>
+          <dialog
+            id="category-merge-dialog"
+            class="category-dialog"
+            aria-labelledby="category-merge-title"
+          >
+            <h3 id="category-merge-title">Mesclar categorias</h3>
+            <form id="category-merge-form">
+              <fieldset id="category-merge-fields">
+                <p id="category-merge-source"></p>
+                <div class="field">
+                  <label for="category-merge-destination">Categoria de destino</label>
+                  <select id="category-merge-destination" required>
+                    <option value="">Escolha uma categoria</option>
+                  </select>
+                </div>
+                <fieldset id="category-merge-resolutions" hidden>
+                  <legend>Resolver conflitos</legend>
+                  <div id="category-merge-resolution-fields"></div>
+                  <button id="category-merge-update" class="secondary-button" type="button">
+                    Atualizar prévia
+                  </button>
+                </fieldset>
+                <div id="category-merge-preview" hidden>
+                  <p id="category-merge-summary"></p>
+                  <ul id="category-merge-entries" aria-label="Lançamentos a transferir"></ul>
+                  <div id="category-merge-branches" hidden>
+                    <p id="category-merge-branches-title">Subcategorias que serão movidas</p>
+                    <ul aria-labelledby="category-merge-branches-title"></ul>
+                  </div>
+                  <div id="category-merge-retained" hidden>
+                    <p id="category-merge-retained-title">
+                      Subcategorias que permanecerão na lixeira
+                    </p>
+                    <ul aria-labelledby="category-merge-retained-title"></ul>
+                  </div>
+                </div>
+                <div class="category-actions">
+                  <button id="category-merge-submit" class="primary-button" type="submit" disabled>
+                    Mesclar e enviar origem à lixeira
+                  </button>
+                  <button id="category-merge-cancel" class="secondary-button" type="button">
+                    Cancelar
+                  </button>
+                </div>
+              </fieldset>
+              <p id="category-merge-status" class="feedback" role="status"></p>
+            </form>
+          </dialog>
         </section>
       </main>
     </div>
